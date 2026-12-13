@@ -25,28 +25,57 @@
  * \author Rastko Sknepnek, sknepnek@gmail.com
  * \date 19-Nov-2015
  * \brief Declaration of PairVertexParticlePotential class
+ *
+ * Implements the Active Vertex Model (AVM) of 
+ * D. L. Barton, S. Henkes, C. J. Weijer and R. Sknepnek, PLoS Comput. Biol. 13, e1005569 (2017).
  */ 
 
 #ifndef __PAIR_VERTEX_PARTICLE_POTENTIAL_HPP__
 #define __PAIR_VERTEX_PARTICLE_POTENTIAL_HPP__
 
 #include <cmath>
+#include <vector>
 
 #include "pair_potential.hpp"
 
 using std::make_pair;
 using std::sqrt;
+using std::vector;
 
-//! Structure that handles parameters for the vertex-particle pair potential
+//! Type-specific parameters of the vertex-particle (AVM) potential
 struct VertexParticleParameters
 {
-  double K;
-  double gamma;
-  double lambda;
+  double K;        //!< area modulus
+  double gamma;    //!< perimeter modulus
+  double lambda;   //!< junction tension
 };
 
-/*! PairVertexParticlePotential implements the vertex-particle model for an active tissue model.
- *  \todo Document the force.
+/*! PairVertexParticlePotential implements the vertex model energy of the
+ *  Active Vertex Model. Particles are cell centres. Cells are dual polygons 
+ *  of the (Delaunay) triangulation of the cell centres, whose corners are the 
+ *  centres (circumcentres) of the triangles. The energy is
+ *  \f[
+ *     E = \sum_i \left[\frac{K_i}{2}\left(A_i - A_i^0\right)^2 + \frac{\Gamma_i}{2}P_i^2 
+ *         + \sum_{\mu\in i}\Lambda_{\mu,\mu+1}\,l_{\mu,\mu+1}\right],
+ *  \f]
+ *  where the sum runs over all cells (non-boundary tissue particles unless 
+ *  include_boundary is set), \f$A_i\f$ and \f$P_i\f$ are cell area and perimeter, and 
+ *  the last term sums over the cell's junctions. Each junction is shared by two cells, so it 
+ *  contributes twice. With a uniform \f$\Lambda\f$ the energy equals 
+ *  \f$\sum_i [K/2 (A_i-A_0)^2 + \Gamma/2 (P_i - P_0)^2]\f$ + const with \f$P_0 = -\Lambda/\Gamma\f$.
+ *
+ *  The force on cell centre \f$k\f$ is \f$\mathbf{F}_k = -\nabla_k E\f$. Since each corner
+ *  \f$\mathbf{r}_\mu\f$ depends only on the three centres of its triangle, 
+ *  \f$\mathbf{F}_k = -\sum_i\sum_{\mu\in i, k\in\mu} (\partial E_i/\partial\mathbf{r}_\mu)\cdot
+ *  (\partial\mathbf{r}_\mu/\partial\mathbf{r}_k)\f$. The force is computed by "scattering" 
+ *  the gradient of each cell's energy with respect to its corners onto the three particles 
+ *  that define each corner.
+ *
+ *  If compute_stress is set, the cell stress
+ *  \f$\sigma_i = \frac{1}{A_i}\sum_{\mu\in i}\frac{\partial E_i}{\partial\mathbf{r}_\mu}\otimes(\mathbf{r}_\mu-\mathbf{r}_i)\f$
+ *  (positive = tensile) is added to the particle's stress tensor. For the energy above, 
+ *  \f$\sigma_i = K_i(A_i-A_i^0)\,\mathbb{I} + \frac{1}{A_i}\sum_{e\in i} T_e\, l_e\,\hat{\mathbf{t}}_e\otimes\hat{\mathbf{t}}_e\f$,
+ *  with junction tension \f$T_e = \Gamma_i P_i + \Lambda_e\f$.
  */
 class PairVertexParticlePotential : public PairPotential
 {
@@ -57,224 +86,20 @@ public:
   //! \param msg Pointer to the internal state messenger
   //! \param nlist Pointer to the global neighbour list
   //! \param val Value control object (for phasing in)
-  //! \param param Contains information about all parameters (k)
-  PairVertexParticlePotential(SystemPtr sys, MessengerPtr msg, NeighbourListPtr nlist, ValuePtr val, pairs_type& param) : PairPotential(sys, msg, nlist, val, param), m_has_part_params(false), m_include_boundary(false)
-  {
-    m_known_params.push_back("K");
-    m_known_params.push_back("gamma");
-    m_known_params.push_back("lambda");
-    m_known_params.push_back("phase_in");
-    m_known_params.push_back("compute_stress");
-    m_known_params.push_back("mesh_update_steps");
-    m_known_params.push_back("include_boundary");
-    string param_test = this->params_ok(param);
-    if (param_test != "")
-    {
-      m_msg->msg(Messenger::ERROR,"Parameter \""+param_test+"\" is not a valid parameter for vertex-particle pair potential.");
-      throw runtime_error("Unknown parameter \""+param_test+"\" in vertex-particle model.");
-    }
-    if (param.find("K") == param.end())
-    {
-      m_msg->msg(Messenger::WARNING,"No area stiffness (K) specified for vertex-particle pair potential. Setting it to 1.");
-      m_K = 1.0;
-    }
-    else
-    {
-      m_msg->msg(Messenger::INFO,"Global area stiffness (K) for vertex-particle pair potential is set to "+param["K"]+".");
-      m_K = lexical_cast<double>(param["K"]);
-    }
-    m_msg->write_config("potential.pair.vertex_particle.K",lexical_cast<string>(m_K));
-    if (param.find("gamma") == param.end())
-    {
-      m_msg->msg(Messenger::WARNING,"No perimiter stiffness (gamma) specified for vertex-particle pair potential. Setting it to 1.");
-      m_gamma = 1.0;
-    }
-    else
-    {
-      m_msg->msg(Messenger::INFO,"Global perimeter stiffness (gamma) for vertex-particle pair potential is set to "+param["gamma"]+".");
-      m_gamma = lexical_cast<double>(param["gamma"]);
-    }
-    m_msg->write_config("potential.pair.vertex_particle.gamma",lexical_cast<string>(m_gamma));
-    if (param.find("lambda") == param.end())
-    {
-      m_msg->msg(Messenger::WARNING,"No contact stiffness (lambda) specified for vertex-particle pair potential. Setting it to 1.");
-      m_lambda = 1.0;
-    }
-    else
-    {
-      m_msg->msg(Messenger::INFO,"Global contact stiffness (lambda) for vertex-particle pair potential is set to "+param["lambda"]+".");
-      m_lambda = lexical_cast<double>(param["lambda"]);
-    }
-    m_msg->write_config("potential.pair.vertex_particle.lambda",lexical_cast<string>(m_lambda));
-    
-    if (param.find("phase_in") != param.end())
-    {
-      m_msg->msg(Messenger::INFO,"VertexParticle pair potential. Gradually phasing in the potential for new particles.");
-      m_phase_in = true;
-      m_msg->write_config("potential.pair.vertex_particle.phase_in","true");
-    }    
-    
-    if (param.find("compute_stress") != param.end())
-    {
-      m_msg->msg(Messenger::INFO,"VertexParticle pair potential. Compute per cell stress tensor.");
-      m_compute_stress = true;
-      m_msg->write_config("potential.pair.vertex_particle.compute_stress","true");
-    }
-    
-    if (param.find("mesh_update_steps") == param.end())
-    {
-      m_msg->msg(Messenger::WARNING,"Number of time steps between mesh updates in vertex-particle pair potential not set. Assuming default 0. No updates beyond those during the neighbour list and/or regular equiangulation steps for triangular lattices will be made.");
-      m_mesh_update_steps = 0;
-    }
-    else
-    {
-      m_msg->msg(Messenger::INFO,"Number of time steps between mesh updates in vertex-particle pair potential set to "+param["mesh_update_steps"]+".");
-      m_mesh_update_steps = lexical_cast<int>(param["mesh_update_steps"]);
-    }
-    m_msg->write_config("potential.pair.vertex_particle.mesh_update_steps",lexical_cast<string>(m_mesh_update_steps));
-    
-    if (param.find("include_boundary") != param.end())
-    {
-      m_msg->msg(Messenger::WARNING,"Vertex-particle pair potential INCLUDES additional terms arising at the boundary. This is a future feature, likely not to work.");
-      m_include_boundary = true;
-      m_msg->write_config("potential.pair.vertex_particle.include_boundary","true");
-    }
-    else
-    {
-      m_msg->msg(Messenger::INFO,"Vertex-particle pair potential does not include additional terms arising at the boundary.");
-      m_msg->write_config("potential.pair.vertex_particle.include_boundary","false");
-    }
-    
-    m_particle_params = new VertexParticleParameters[m_ntypes];
-    for (int i = 0; i < m_ntypes; i++)
-    {
-      m_particle_params[i].K = m_K;
-      m_particle_params[i].gamma = m_gamma;
-      m_particle_params[i].lambda = m_lambda;
-    }
-    
-    m_pair_params = new VertexParticleParameters*[m_ntypes];
-    for (int i = 0; i < m_ntypes; i++)
-    {
-      m_pair_params[i] = new VertexParticleParameters[m_ntypes];
-      for (int j = 0; j < m_ntypes; j++)
-      {
-        m_pair_params[i][j].K = m_K;
-        m_pair_params[i][j].gamma = m_gamma;
-        m_pair_params[i][j].lambda = m_lambda;
-      }
-    }
-    
-  }
+  //! \param param Contains information about all parameters (K, gamma, lambda, ...)
+  PairVertexParticlePotential(SystemPtr sys, MessengerPtr msg, NeighbourListPtr nlist, ValuePtr val, pairs_type& param);
   
-  virtual ~PairVertexParticlePotential()
-  {
-    for (int i = 0; i < m_ntypes; i++)
-      delete [] m_pair_params[i];
-    delete [] m_pair_params;
-    delete [] m_particle_params;
-  }
-  
-  //! Set type parameters data for individual particles
-  void set_type_parameters(pairs_type& pair_param)
-  {
-    map<string,double> param;
-    int type;
-    
-    if (pair_param.find("type") == pair_param.end())
-    {
-      m_msg->msg(Messenger::ERROR,"type has not been defined for type specific parameters in vertex-particle potential.");
-      throw runtime_error("Missing key for pair potential parameters.");
-    }
-    
-    type = lexical_cast<int>(pair_param["type"]);
-        
-    if (pair_param.find("K") != pair_param.end())
-    {
-      m_msg->msg(Messenger::INFO,"VertexParticle pair potential. Setting area stiffness to "+pair_param["K"]+" for particles of type "+lexical_cast<string>(type)+".");
-      param["K"] = lexical_cast<double>(pair_param["K"]);
-    }
-    else
-    {
-      m_msg->msg(Messenger::INFO,"VertexParticle pair potential. Using default area stiffness ("+lexical_cast<string>(m_K)+") for particles of type "+lexical_cast<string>(type)+".");
-      param["K"] = m_K;
-    }
-    m_msg->write_config("potential.pair.vertex_particle.type_"+pair_param["type"]+".push",lexical_cast<string>(param["K"]));
-    if (pair_param.find("gamma") != pair_param.end())
-    {
-      m_msg->msg(Messenger::INFO,"VertexParticle pair potential. Setting perimeter stiffness to "+pair_param["gamma"]+" for particles of type "+lexical_cast<string>(type)+".");
-      param["gamma"] = lexical_cast<double>(pair_param["gamma"]);
-    }
-    else
-    {
-      m_msg->msg(Messenger::INFO,"VertexParticle pair potential. Using default perimeter stiffness ("+lexical_cast<string>(m_gamma)+") for particles of type "+lexical_cast<string>(type)+".");
-      param["gamma"] = m_gamma;
-    }
-    m_msg->write_config("potential.pair.vertex_particle.type_"+pair_param["type"]+".push",lexical_cast<string>(param["gamma"]));
-    if (pair_param.find("lambda") != pair_param.end())
-    {
-      m_msg->msg(Messenger::INFO,"VertexParticle pair potential. Setting edge contractility (lambda) to "+pair_param["lambda"]+" for particles of type "+lexical_cast<string>(type)+".");
-      param["lambda"] = lexical_cast<double>(pair_param["lambda"]);
-    }
-    else
-    {
-      m_msg->msg(Messenger::INFO,"VertexParticle pair potential. Using default edge contractility ("+lexical_cast<string>(m_lambda)+") for particles of type "+lexical_cast<string>(type)+".");
-      param["lambda"] = m_lambda;
-    }
-    m_msg->write_config("potential.pair.vertex_particle.type_"+pair_param["type"]+".push",lexical_cast<string>(param["lambda"]));
-    
-        
-    m_particle_params[type-1].K = param["K"];
-    m_particle_params[type-1].gamma = param["gamma"];
-    m_particle_params[type-1].lambda = param["lambda"];
-        
-    m_has_part_params = true;
-  }
+  //! Set type parameters (K, gamma and lambda) for cells of a given type
+  void set_type_parameters(pairs_type& pair_param);
                                                                                                                 
-  //! Set pair parameters data for pairwise interactions    
-  void set_pair_parameters(pairs_type& pair_param)
-  {
-    map<string,double> param;
-    int type_1, type_2;
-    
-    if (pair_param.find("type_1") == pair_param.end())
-    {
-      m_msg->msg(Messenger::ERROR,"type_1 has not been defined for pair potential parameters in vertex-particle potential.");
-      throw runtime_error("Missing key for pair potential parameters.");
-    }
-    if (pair_param.find("type_2") == pair_param.end())
-    {
-      m_msg->msg(Messenger::ERROR,"type_2 has not been defined for pair potential parameters in vertex-particle potential.");
-      throw runtime_error("Missing key for pair potential parameters.");
-    }
-    type_1 = lexical_cast<int>(pair_param["type_1"]);
-    type_2 = lexical_cast<int>(pair_param["type_2"]);
-    
-    if (pair_param.find("lambda") != pair_param.end())
-    {
-      m_msg->msg(Messenger::INFO,"VertexParticle pair potential. Setting contact stiffness to "+pair_param["lambda"]+" for particle pair of types ("+lexical_cast<string>(type_1)+" and "+lexical_cast<string>(type_2)+").");
-      param["lambda"] = lexical_cast<double>(pair_param["lambda"]);
-    }
-    else
-    {
-      m_msg->msg(Messenger::INFO,"VertexParticle pair potential. Using default contact stiffness ("+lexical_cast<string>(m_lambda)+") for particle pair of types ("+lexical_cast<string>(type_1)+" and "+lexical_cast<string>(type_2)+").");
-      param["lambda"] = m_lambda;
-    }
-    m_msg->write_config("potential.pair.vertex_particle.type_"+pair_param["type_1"]+"_and_type_"+pair_param["type_2"]+".push",lexical_cast<string>(param["lambda"]));
-        
-    m_pair_params[type_1-1][type_2-1].lambda = param["lambda"];
-    if (type_1 != type_2)
-      m_pair_params[type_2-1][type_1-1].lambda = param["lambda"];
-    
-    m_has_pair_params = true;
-  }
+  //! Set junction tension (lambda) between cells of two given types
+  void set_pair_parameters(pairs_type& pair_param);
   
   //! Returns true since vertex-particle potential needs neighbour list
   bool need_nlist() { return true; }
   
   //! Computes potentials and forces for all particles
   void compute(double);
-  
   
 private:
        
@@ -283,10 +108,34 @@ private:
   double m_lambda;                  //!< cell contact stiffness
   bool m_has_part_params;           //!< true if type specific particle parameters are given
   int m_mesh_update_steps;          //!< number of time steps between mesh (tessalation) recalculation
-  bool m_include_boundary;          //!< if true, include boudary terms in force calculation
-  VertexParticleParameters*  m_particle_params;   //!< type specific particle parameters 
-  VertexParticleParameters** m_pair_params;       //!< type specific pair parameters 
-     
+  bool m_include_boundary;          //!< if true, include energies of boundary cells
+  vector<VertexParticleParameters> m_particle_params;   //!< type specific particle parameters 
+  vector<vector<double> > m_pair_lambda;                //!< type specific junction tensions
+  
+  // Work arrays (kept to avoid reallocation at every step)
+  vector<Vector3d> m_corners;        //!< corners of the current cell polygon
+  vector<Vector3d> m_grad;           //!< gradient of the current cell's energy with respect to its corners
+  vector<int> m_across;              //!< neighbour across each edge of the current cell polygon (-1 if none)
+  vector<int> m_source;              //!< face that defines each corner (-1 if the corner is the cell centre itself)
+
+  //! Parameters of a cell of a given type
+  const VertexParticleParameters& cell_params(int type) const
+  {
+    return m_has_part_params ? m_particle_params[type-1] : m_global_params;
+  }
+  
+  //! Tension of the junction of a cell of type ti with a neighbour of type tj (tj < 0 if there is no neighbour)
+  double junction_tension(int ti, int tj) const
+  {
+    if (m_has_pair_params && tj > 0)
+      return m_pair_lambda[ti-1][tj-1];
+    return this->cell_params(ti).lambda;
+  }
+  
+  //! Check that type is in the valid range
+  int checked_type(const string& value, const string& what) const;
+  
+  VertexParticleParameters m_global_params;   //!< global parameters
 };
 
 typedef shared_ptr<PairVertexParticlePotential> PairVertexParticlePotentialPtr;

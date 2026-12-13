@@ -58,7 +58,7 @@ void ExternalShapeAlign::compute()
           Face& f1 = faces[V.dual[d]];
           int d_p_1 = (d == V.dual.size()-1) ? 0 : d + 1;
           Face& f2 = faces[V.dual[d_p_1]];
-          Vector3d dr = f2.rc - f1.rc;
+          Vector3d dr = mesh.delta(f1.rc, f2.rc);
           A += dr.x*dr.x;  B += dr.x*dr.y;   C += dr.y*dr.y;
         }
         A /= V.dual.size();  B /= V.dual.size();  C /= V.dual.size();

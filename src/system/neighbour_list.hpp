@@ -45,6 +45,7 @@
 #include <CGAL/Constrained_Delaunay_triangulation_2.h>
 #include <CGAL/Triangulation_vertex_base_with_info_2.h>
 #include <CGAL/Triangulation_face_base_with_info_2.h>
+#include "periodic_delaunay.hpp"
 #endif
 
 #include "messenger.hpp"
@@ -130,7 +131,8 @@ public:
                                                                                                  m_circumcenter(true),
                                                                                                  m_disable_nlist(false),
                                                                                                  m_remove_detached(true),
-                                                                                                 m_static_boundary(false)
+                                                                                                 m_static_boundary(false),
+                                                                                                 m_periodic_method("auto")
   {
     m_msg->write_config("nlist.cut",lexical_cast<string>(m_cut));
     m_msg->write_config("nlist.pad",lexical_cast<string>(m_pad));
@@ -150,14 +152,22 @@ public:
     }
     if (param.find("triangulation") != param.end())
     {
-      if (m_system->get_periodic())
-      {
-        m_msg->msg(Messenger::ERROR,"Delaunay triangulation is not supported for periodic systems.");
-        throw runtime_error("Delaunay triangulation not supported in periodic systems.");
-      }
+#ifdef HAS_CGAL
       m_triangulation = true;
       m_msg->msg(Messenger::INFO,"Faces will be build using Delaunay triangulation.");
       m_msg->write_config("nlist.triangulation","true"); 
+      if (param.find("periodic_triangulation") != param.end())
+        m_periodic_method = param["periodic_triangulation"];
+      samos::periodic_delaunay_method(m_periodic_method);   // validates the name
+      if (m_system->get_periodic())
+      {
+        m_msg->msg(Messenger::INFO,"Periodic Delaunay triangulation will be built using method \""+m_periodic_method+"\".");
+        m_msg->write_config("nlist.periodic_triangulation",m_periodic_method);
+      }
+#else
+      m_msg->msg(Messenger::ERROR,"Delaunay triangulation requires SAMoS to be compiled with CGAL support.");
+      throw runtime_error("Delaunay triangulation requires CGAL.");
+#endif
     }
     if (param.find("max_perimeter") == param.end())
     {
@@ -171,17 +181,19 @@ public:
       m_msg->write_config("nlist.max_perimeter",param["max_perimeter"]);
       m_max_perim =  lexical_cast<double>(param["max_perimeter"]);
     }
-    if (param.find("circumcenter") != param.end())
+    if (param.find("centroid") != param.end())
     {
-      m_msg->msg(Messenger::WARNING,"Neighbour list. Using circumcenters for mesh dual.");
-      m_msg->write_config("nlist.circumcenter","true");
-      m_circumcenter = true;
+      if (param.find("circumcenter") != param.end())
+        throw runtime_error("Neighbour list: flags \"circumcenter\" and \"centroid\" are mutually exclusive.");
+      m_msg->msg(Messenger::INFO,"Neighbour list. Using geometric centres (centroids) of faces for mesh dual.");
+      m_msg->write_config("nlist.circumcenter","false");
+      m_circumcenter = false;
     }
     else    
     {
-      m_msg->msg(Messenger::INFO,"Neighbour list. Using geometric centers for mesh dual.");
-      m_msg->write_config("nlist.circumcenter","false");
-      m_circumcenter = false;
+      m_msg->msg(Messenger::INFO,"Neighbour list. Using circumcentres of faces for mesh dual (Voronoi tessellation for Delaunay triangulations).");
+      m_msg->write_config("nlist.circumcenter","true");
+      m_circumcenter = true;
     }
     if (param.find("disable_nlist") != param.end())
     {
@@ -292,6 +304,7 @@ private:
   bool m_remove_detached;          //!< If true, remove detached particles (vertices) before rebuilding neighbour list (for cell simulations)
   bool m_static_boundary;          //!< If true, treat tissue boundary as static, i.e., do not add new boundary particles 
   vector<vector<int> >  m_contact_list;    //!< Holds the contact list for each particle
+  string m_periodic_method;        //!< Algorithm used to build periodic Delaunay triangulations ("auto", "cgal" or "images")
     
   // Actual neighbour list builds
   void build_nsq(int);    //!< Build with N^2 algorithm
@@ -310,7 +323,13 @@ private:
 #ifdef HAS_CGAL
   // Build Delaunay triangulation
   bool build_triangulation();
+  
+  // Build Delaunay triangulation in a periodic box
+  void build_periodic_triangulation();
 #endif
+
+  // Check that a periodic mesh is a valid triangulation of the torus
+  void check_periodic_mesh();
     
   //! Dump particles and connectivity into a MOL2 file for debugging
   void debug_dump(const string&);

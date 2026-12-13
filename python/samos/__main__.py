@@ -41,7 +41,7 @@ def main(argv=None) -> int:
 
         for category, names in samos.available().items():
             print(f"{category}: {', '.join(names)}")
-        print(f"VTK output: {'yes' if samos.has_vtk else 'no'};  CGAL triangulation: {'yes' if samos.has_cgal else 'no'}")
+        print(f"CGAL triangulation (tissues): {'yes' if samos.has_cgal else 'no'}")
     return 0
 
 

@@ -110,6 +110,11 @@ void export_core(nb::module_& m)
     .def_rw("omega", &Particle::omega)
     .def_rw("age", &Particle::age)
     .def_rw("A0", &Particle::A0)
+    .def_prop_ro("stress", [](Particle& p) {
+        double* d = new double[9]{p.s_xx, p.s_xy, p.s_xz, p.s_yx, p.s_yy, p.s_yz, p.s_zx, p.s_zy, p.s_zz};
+        nb::capsule owner(d, [](void* q) noexcept { delete[] static_cast<double*>(q); });
+        return nb::ndarray<nb::numpy, double, nb::ndim<2>>(d, {3, 3}, owner); }, nb::rv_policy::move,
+        "Stress tensor of the particle (e.g., cell stress in tissue simulations with compute_stress) as a 3x3 array.")
     .def_rw("mass", &Particle::mass)
     .def_rw("molecule", &Particle::molecule)
     .def_rw("boundary", &Particle::boundary)
@@ -124,6 +129,65 @@ void export_core(nb::module_& m)
          });
 
   // --------------------------------------------------------------------- System
+  // ------------------------------------------------------------------- Mesh
+  nb::class_<Mesh>(m, "Mesh",
+      "Cell mesh of a tissue simulation (read-only view). Vertices are cell centres (particles), "
+      "faces are triangles of the (Delaunay) triangulation and cells are the dual polygons. "
+      "Obtain it through System.mesh.")
+    .def_prop_ro("size", &Mesh::size, "Number of vertices.")
+    .def_prop_ro("num_edges", [](Mesh& mesh) { return mesh.nedges() / 2; }, "Number of (undirected) edges.")
+    .def_prop_ro("num_faces", [](Mesh& mesh) {
+        int n = 0;
+        for (Face& f : mesh.get_faces()) if (!f.is_hole) n++;
+        return n; }, "Number of faces that are not holes.")
+    .def_prop_ro("periodic", &Mesh::periodic)
+    .def_prop_ro("areas", [](Mesh& mesh) {
+        size_t n = mesh.size();
+        double* d = new double[n];
+        for (size_t i = 0; i < n; i++) d[i] = mesh.get_vertices()[i].attached ? mesh.get_vertices()[i].area : 0.0;
+        nb::capsule owner(d, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+        return nb::ndarray<nb::numpy, double, nb::ndim<1>>(d, {n}, owner); }, nb::rv_policy::move,
+        "Cell (dual polygon) areas.")
+    .def_prop_ro("perimeters", [](Mesh& mesh) {
+        size_t n = mesh.size();
+        double* d = new double[n];
+        for (size_t i = 0; i < n; i++) d[i] = mesh.get_vertices()[i].attached ? mesh.get_vertices()[i].perim : 0.0;
+        nb::capsule owner(d, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+        return nb::ndarray<nb::numpy, double, nb::ndim<1>>(d, {n}, owner); }, nb::rv_policy::move,
+        "Cell (dual polygon) perimeters.")
+    .def_prop_ro("boundary", [](Mesh& mesh) {
+        std::vector<bool> b;
+        for (Vertex& v : mesh.get_vertices()) b.push_back(v.boundary);
+        return b; }, "Boundary flag of each vertex.")
+    .def("neighbours", [](Mesh& mesh, int i) {
+        if (i < 0 || i >= mesh.size()) throw nb::index_error("Vertex index out of range.");
+        return mesh.get_vertices()[i].neigh; }, "i"_a, "Neighbours of vertex i in counterclockwise order.")
+    .def("junction_neighbours", [](Mesh& mesh, int i) {
+        if (i < 0 || i >= mesh.size()) throw nb::index_error("Vertex index out of range.");
+        return mesh.get_vertices()[i].dual_neighbour_map; }, "i"_a,
+        "For each corner k of the cell polygon of vertex i, the neighbour across the junction between corners k-1 and k (-1 if none).")
+    .def("cell_polygon", [](Mesh& mesh, int i) {
+        if (i < 0 || i >= mesh.size()) throw nb::index_error("Vertex index out of range.");
+        std::vector<Vector3d> c = mesh.dual_polygon(i);
+        size_t n = c.size();
+        double* d = new double[3 * n];
+        for (size_t k = 0; k < n; k++) { d[3*k] = c[k].x; d[3*k+1] = c[k].y; d[3*k+2] = c[k].z; }
+        nb::capsule owner(d, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+        return Vec3Array(d, {n, 3}, owner); }, "i"_a, nb::rv_policy::move,
+        "Corners of the cell polygon of vertex i (counterclockwise, unwrapped next to the cell centre).")
+    .def_prop_ro("triangles", [](Mesh& mesh) {
+        std::vector<int> t;
+        for (Face& f : mesh.get_faces())
+          if (!f.is_hole && f.n_sides == 3)
+            t.insert(t.end(), f.vertices.begin(), f.vertices.end());
+        size_t n = t.size() / 3;
+        int* d = new int[t.size()];
+        std::copy(t.begin(), t.end(), d);
+        nb::capsule owner(d, [](void* p) noexcept { delete[] static_cast<int*>(p); });
+        return nb::ndarray<nb::numpy, int, nb::ndim<2>>(d, {n, 3}, owner); }, nb::rv_policy::move,
+        "Triangular faces as an (n, 3) array of vertex indices.");
+
+  // ----------------------------------------------------------------- System
   nb::class_<System>(m, "System", "Particles, bonds, angles, groups and the simulation box.")
     .def(nb::new_([](const std::string& file, BoxPtr box, MessengerPtr msg, bool periodic)
          {
@@ -166,12 +230,17 @@ void export_core(nb::module_& m)
     .def_prop_ro("num_angles", &System::num_angles)
     .def_prop_ro("ntypes", &System::get_ntypes)
     .def_prop_ro("box", &System::get_box)
+    .def_prop_ro("mesh", &System::get_mesh, nb::rv_policy::reference_internal,
+                 "Cell mesh (for tissue simulations with a triangulation).")
     .def_prop_ro("messenger", &System::get_messenger)
     .def_prop_rw("periodic", &System::get_periodic, &System::set_periodic)
     .def_prop_ro("dt", &System::get_integrator_step)
     .def_prop_ro("step", &System::get_step)
     .def("has_group", &System::group_ok, "name"_a)
     .def("compute_area", &System::compute_area)
+    .def("reset_forces", &System::reset_forces, "Set forces, torques and per-particle energies of all particles to zero.")
+    .def("update_mesh", &System::update_mesh,
+         "Copy particle positions into the cell mesh, equiangulate it and recompute the dual (cell) geometry.")
     // bulk particle data as numpy arrays (copies; assign to write back)
     .def_prop_rw("positions",
          [](System& s) { return get_vec3(s, [](Particle& p, double* d) { d[0] = p.x; d[1] = p.y; d[2] = p.z; }); },

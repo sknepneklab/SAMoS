@@ -151,7 +151,19 @@ Dump::Dump(SystemPtr sys, MessengerPtr msg, NeighbourListPtr nlist, const string
   }
   else
     m_msg->write_config("dump."+fname+".compress","false");  
-  if (params.find("multi") == params.end())
+  if (m_type == "vtp" && m_compress)
+  {
+    m_msg->msg(Messenger::ERROR,"VTP output cannot be compressed.");
+    throw runtime_error("VTP output cannot be compressed.");
+  }
+  if (m_type == "vtp")
+  {
+    // Each VTP snapshot is a separate file. All snapshots are listed in a ParaView collection (PVD file).
+    m_msg->msg(Messenger::INFO,"Each VTP snapshot will be stored in a separate file. Snapshots are collected in "+m_directory+"/"+m_file_name+".pvd.");
+    m_multi_print = true;
+    m_pvd = std::make_shared<samos::PvdWriter>(m_directory+"/"+m_file_name+".pvd");
+  }
+  else if (params.find("multi") == params.end())
   {
     m_msg->msg(Messenger::WARNING,"All time steps will be concatenated to a single file.");
     m_multi_print = false;
@@ -218,11 +230,6 @@ Dump::Dump(SystemPtr sys, MessengerPtr msg, NeighbourListPtr nlist, const string
     m_msg->msg(Messenger::INFO,"Force component for each force type will be recorded in VTP files.");
     m_msg->write_config("dump."+fname+".record_force_type","true");
   }
-  if (m_type == "vtp" && m_include_bonds && m_include_mesh)
-  {
-    m_msg->msg(Messenger::ERROR,"Including bonds and mesh in a VTP file would produce an inconsistent file. Therefore, it is not allowed.");
-    runtime_error("Unsupported output parameters for VTP files.");
-  }
   if (params.find("id") != params.end())
     m_msg->add_config("dump."+fname+".quantity","id");
   if (params.find("tp") != params.end())
@@ -262,7 +269,7 @@ Dump::Dump(SystemPtr sys, MessengerPtr msg, NeighbourListPtr nlist, const string
     throw runtime_error("Attempted to dump group that does not exist.");
   }
   if (m_type == "vtp" && m_group != "all")
-    m_msg->msg(Messenger::WARNING,"Group is not set to \all\". No bond and mesh info will be included into the VTP file. ");
+    m_msg->msg(Messenger::WARNING,"Group is not set to \"all\". Only bonds and mesh elements between particles in group "+m_group+" will be included into the VTP file.");
   if (m_type == "mol2" && m_group != "all")
     m_msg->msg(Messenger::WARNING,"MOL2 output does not support groups. All particles will be printed out.");
   if (m_output_dual && m_group != "all")
@@ -400,10 +407,8 @@ void Dump::dump(int step)
     this->dump_boundary();
   else if (m_type == "ajm")
     this->dump_ajm(step);
-#ifdef HAS_VTK  
   else if (m_type == "vtp")
     this->dump_vtp(step);
-#endif
   
   if (m_multi_print)
     if (m_ext != "vtp" && m_ext != "ajm")
@@ -1104,291 +1109,283 @@ void Dump::dump_ajm(int step)
   }
 }
 
-#ifdef HAS_VTK
-//! Dump meshes into VTK output 
+/*! Dump a VTP (VTK XML PolyData) snapshot and add it to the ParaView collection.
+ *
+ *  Two kinds of output are supported:
+ *    - particles (default): one point per particle with all per-particle data. Bonds (flag include_bonds)
+ *      are added as lines and the mesh (flag include_mesh; tissue simulations) as lines (edges) and 
+ *      triangles (faces). In periodic systems, bonds and mesh elements that cross the box boundary are 
+ *      drawn using periodic images of their particles (points with Image = 1).
+ *    - cells (flag dual; tissue simulations): one polygon per cell (dual polygon of the mesh) with the 
+ *      cell data. In periodic systems each polygon is unwrapped next to its cell centre.
+ *  The snapshot time (step x time step) and the box size are stored as field data.
+ *  \param step current time step
+*/
 void Dump::dump_vtp(int step)
 {
-  vector<pair<int,int> > visited_edges;
-  string file_name = m_directory+"/"+m_file_name+"_"+lexical_cast<string>(format("%010d") % step)+"."+m_ext;
-  vtkSmartPointer<vtkPolyData> polydata =  vtkSmartPointer<vtkPolyData>::New();
-  vtkSmartPointer<vtkPoints> points = vtkSmartPointer<vtkPoints>::New();
-  vtkSmartPointer<vtkCellArray> lines =  vtkSmartPointer<vtkCellArray>::New();
-  vtkSmartPointer<vtkCellArray> faces = vtkSmartPointer<vtkCellArray>::New();
-  map<int,int> index_map;   // Maps particle indices to the current index (for different groups)
-  Mesh& mesh = m_system->get_mesh();
+  using samos::VtpArray;
+  int s = step + m_time_step_offset;
+  string file_name = m_directory+"/"+m_file_name+"_"+lexical_cast<string>(format("%010d") % s)+".vtp";
+  double time = s*m_system->get_integrator_step();
+  BoxPtr box = m_system->get_box();
   
-  if (!m_output_dual)
-  {
-    int N = m_system->get_group(m_group)->get_size();
-    vector<int> particles = m_system->get_group(m_group)->get_particles();
-    
-    vtkSmartPointer<vtkIntArray> ids =  vtkSmartPointer<vtkIntArray>::New();
-    vtkSmartPointer<vtkIntArray> types =  vtkSmartPointer<vtkIntArray>::New();
-    vtkSmartPointer<vtkDoubleArray> radii =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> a0 =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> press =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> vel =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> force =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> dir =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> ndir =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> dual_area =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> num_neigh =  vtkSmartPointer<vtkDoubleArray>::New();
-    map<string,vtkSmartPointer<vtkDoubleArray> > force_components;
-    
-    ids->SetName("Id");
-    ids->SetNumberOfComponents(1);
-    types->SetName("Type");
-    types->SetNumberOfComponents(1);
-    radii->SetName("Radius");
-    radii->SetNumberOfComponents(1);
-    a0->SetName("NativeArea");
-    a0->SetNumberOfComponents(1);
-    press->SetName("Pressure");
-    press->SetNumberOfComponents(1);
-    vel->SetName("Velocity");
-    vel->SetNumberOfComponents(3);
-    force->SetName("Force");
-    force->SetNumberOfComponents(3);
-    dir->SetName("Director");
-    dir->SetNumberOfComponents(3);
-    ndir->SetName("NDirector");
-    ndir->SetNumberOfComponents(3);
-    dual_area->SetName("DualArea");
-    dual_area->SetNumberOfComponents(1);
-    num_neigh->SetName("NumNeigh");
-    num_neigh->SetNumberOfComponents(1);
-
-    if (m_system->record_force_type())
-    {
-      Particle& pi = m_system->get_particle(particles[0]);
-      for (map<string,ForceType>::iterator it_t = pi.get_force_type().begin(); it_t != pi.get_force_type().end(); it_t++)
-      {
-        force_components[(*it_t).first] = vtkSmartPointer<vtkDoubleArray>::New();
-        force_components[(*it_t).first]->SetName((*it_t).first.c_str());
-        force_components[(*it_t).first]->SetNumberOfComponents(3);
-      }
-    }
-      
-    for (int i = 0; i < N; i++)
-    {
-      Particle& pi = m_system->get_particle(particles[i]);
-      double v[3] = {pi.vx, pi.vy, pi.vz};
-      double f[3] = {pi.fx, pi.fy, pi.fz};
-      double n[3] = {pi.nx, pi.ny, pi.nz};
-      double nn[3] = {-pi.nx, -pi.ny, -pi.nz};
-      index_map[pi.get_id()] = i;
-      points->InsertNextPoint ( pi.x, pi.y, pi.z );
-      ids->InsertNextValue(pi.get_id());
-      types->InsertNextValue(pi.get_type());
-      radii->InsertNextValue(pi.get_radius());
-      a0->InsertNextValue(pi.A0);
-      press->InsertNextValue(pi.s_xx + pi.s_yy + pi.s_zz);
-      vel->InsertNextTuple(v);
-      force->InsertNextTuple(f);
-      dir->InsertNextTuple(n);
-      ndir->InsertNextTuple(nn);
-      if (m_system->record_force_type())
-      {
-        for (map<string,ForceType>::iterator it_t = pi.get_force_type().begin(); it_t != pi.get_force_type().end(); it_t++)
-        {
-          double fc[3] = {(*it_t).second.fx, (*it_t).second.fy, (*it_t).second.fz};
-          force_components[(*it_t).first]->InsertNextTuple(fc);
-        }
-      }
-      if (mesh.size() > 0)
-      {
-        Vertex& V = mesh.get_vertices()[i];
-        // This is just a workaround a bug in some versions of Paraview that do not properly parse numbers in scientific notation
-        if (V.area > 1e-7)  dual_area->InsertNextValue(V.area);
-         else  dual_area->InsertNextValue(0.0);
-        num_neigh->InsertNextValue(V.n_edges);
-      }
-      else
-        num_neigh->InsertNextValue(pi.coordination);
-
-    }
-    
-    polydata->SetPoints(points);
-    
-    polydata->GetPointData()->AddArray(ids);
-    polydata->GetPointData()->AddArray(types);
-    polydata->GetPointData()->AddArray(radii);
-    polydata->GetPointData()->AddArray(a0);
-    polydata->GetPointData()->AddArray(press);
-    polydata->GetPointData()->AddArray(vel);
-    polydata->GetPointData()->AddArray(force);
-    polydata->GetPointData()->AddArray(dir);
-    polydata->GetPointData()->AddArray(ndir);
-    polydata->GetPointData()->AddArray(num_neigh); // A header for this with no data gets put into the .vtp file even when there is no mesh
-    if (mesh.size() > 0)
-    {
-      polydata->GetPointData()->AddArray(dual_area);
-    }
-    if (m_system->record_force_type())
-    {
-      Particle& pi = m_system->get_particle(particles[0]);
-      for (map<string,ForceType>::iterator it_t = pi.get_force_type().begin(); it_t != pi.get_force_type().end(); it_t++)
-        polydata->GetPointData()->AddArray(force_components[(*it_t).first]);
-    }
-
-        
-    if (m_system->num_bonds() > 0 && m_include_bonds)
-    {
-      vtkSmartPointer<vtkLine> line =  vtkSmartPointer<vtkLine>::New();
-      vtkSmartPointer<vtkDoubleArray> lens =  vtkSmartPointer<vtkDoubleArray>::New();
-      lens->SetName("Length");
-      lens->SetNumberOfComponents(1);
-      for (int b = 0; b < m_system->num_bonds(); b++)
-      {
-        Bond& bond = m_system->get_bond(b);
-        line->GetPointIds()->SetId(0, index_map[bond.i]); 
-        line->GetPointIds()->SetId(1, index_map[bond.j]);
-        lines->InsertNextCell(line);
-        Particle& pi = m_system->get_particle(bond.i);
-        Particle& pj = m_system->get_particle(bond.j);
-        double dx = pi.x - pj.x, dy = pi.y - pj.y, dz = pi.z - pj.z;
-        m_system->apply_periodic(dx,dy,dz);
-        lens->InsertNextValue(sqrt(dx*dx + dy*dy + dz*dz));
-      }
-      polydata->SetLines(lines);
-      polydata->GetCellData()->AddArray(lens);
-    }
-    
-    if (mesh.size() > 0 && m_include_mesh)
-    {
-      vtkSmartPointer<vtkLine> edge =  vtkSmartPointer<vtkLine>::New();
-      vtkSmartPointer<vtkDoubleArray> lens =  vtkSmartPointer<vtkDoubleArray>::New();
-      vtkSmartPointer<vtkDoubleArray> boundary =  vtkSmartPointer<vtkDoubleArray>::New();
-      vtkSmartPointer<vtkDoubleArray> boundary_part =  vtkSmartPointer<vtkDoubleArray>::New();
-      vtkSmartPointer<vtkIntArray> boundary_edges =  vtkSmartPointer<vtkIntArray>::New();
-      lens->SetName("Length");
-      lens->SetNumberOfComponents(1);
-      boundary->SetName("Boundary");
-      boundary->SetNumberOfComponents(1);
-      boundary_part->SetName("BoundaryPart");
-      boundary_part->SetNumberOfComponents(1);
-      boundary_edges->SetName("Boundary");
-      boundary_edges->SetNumberOfComponents(1);
-      // Edited for this to be backwards for better paraview plotting
-      for (int i = 0; i < mesh.size(); i++)
-      {
-        Vertex& vert = mesh.get_vertices()[i];
-        if (vert.boundary && vert.attached)
-          boundary->InsertNextValue(0);
-        else if (!vert.attached)
-          boundary->InsertNextValue(1);
-        else
-          boundary->InsertNextValue(2);
-      }
-      polydata->GetPointData()->AddArray(boundary);
-      for (int i = 0; i < N; i++)
-      {
-        Particle& pi = m_system->get_particle(particles[i]);
-        if (pi.boundary)
-          boundary_part->InsertNextValue(0);
-        else if (!pi.boundary && pi.in_tissue)
-          boundary_part->InsertNextValue(1);
-        else
-          boundary_part->InsertNextValue(2);    // non-tissue (environment) particles have flag 2
-      }
-      polydata->GetPointData()->AddArray(boundary_part);
-      for (int e = 0; e < mesh.nedges(); e++)
-      {
-        Edge& ee = mesh.get_edges()[e];
-        if ( find(visited_edges.begin(),visited_edges.end(),make_pair(ee.from,ee.to)) == visited_edges.end() )
-        {
-          edge->GetPointIds()->SetId(0, index_map[ee.from]); 
-          edge->GetPointIds()->SetId(1, index_map[ee.to]);
-          lines->InsertNextCell(edge);
-          Particle& pi = m_system->get_particle(ee.from);
-          Particle& pj = m_system->get_particle(ee.to);
-          double dx = pi.x - pj.x, dy = pi.y - pj.y, dz = pi.z - pj.z;
-          m_system->apply_periodic(dx,dy,dz);
-          lens->InsertNextValue(sqrt(dx*dx + dy*dy + dz*dz));
-          if (ee.boundary || mesh.get_edges()[ee.pair].boundary)
-            boundary_edges->InsertNextValue(0);
-          else
-            boundary_edges->InsertNextValue(2);
-          visited_edges.push_back(make_pair(ee.from,ee.to));
-          visited_edges.push_back(make_pair(ee.to,ee.from));
-        }
-      }
-      polydata->SetLines(lines);
-      polydata->GetCellData()->AddArray(lens);
-      polydata->GetCellData()->AddArray(boundary_edges);
-      
-      vtkSmartPointer<vtkPolygon> face =  vtkSmartPointer<vtkPolygon>::New();
-      for (int f = 0; f < mesh.nfaces(); f++)
-      {
-        Face& ff = mesh.get_faces()[f];
-        face->GetPointIds()->SetNumberOfIds(ff.n_sides);
-        for (int fi = 0; fi < ff.n_sides; fi++)
-          face->GetPointIds()->SetId(fi, index_map[ff.vertices[fi]]);
-        faces->InsertNextCell(face);
-      }
-    }
-  }
+  samos::VtpWriter vtp;
+  vtp.field_data.add("TimeValue", VtpArray::Type::Float64)->append(time);
+  vtp.field_data.add("Step", VtpArray::Type::Int32)->append(s);
+  vtp.field_data.add("BoxSize", VtpArray::Type::Float64, 3)->append(box->Lx, box->Ly, box->Lz);
+  vtp.field_data.add("Periodic", VtpArray::Type::Int32)->append(m_system->get_periodic() ? 1 : 0);
+  
+  if (m_output_dual)
+    this->vtp_cells(vtp);
   else
+    this->vtp_particles(vtp);
+  
+  try
   {
-    vtkSmartPointer<vtkPolygon> face =  vtkSmartPointer<vtkPolygon>::New();
-    vtkSmartPointer<vtkIntArray> ids =  vtkSmartPointer<vtkIntArray>::New();
-    vtkSmartPointer<vtkDoubleArray> areas =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> perims =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> p0 =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkDoubleArray> circum_radius =  vtkSmartPointer<vtkDoubleArray>::New();
-    vtkSmartPointer<vtkIntArray> types =  vtkSmartPointer<vtkIntArray>::New();
-    ids->SetName("Id");
-    areas->SetNumberOfComponents(1);
-    areas->SetName("Area");
-    areas->SetNumberOfComponents(1);
-    perims->SetName("Perimeter");
-    perims->SetNumberOfComponents(1);
-    circum_radius->SetName("CircumRadius");
-    circum_radius->SetNumberOfComponents(1);
-    p0->SetName("p0");
-    p0->SetNumberOfComponents(1);
-    types->SetName("type");
-    
-    PlotArea& pa = mesh.plot_area(m_dual_boundary);
-    for (unsigned int f = 0; f < pa.points.size(); f++)
-    {
-      points->InsertNextPoint(pa.points[f].x, pa.points[f].y, pa.points[f].z);
-      circum_radius->InsertNextValue(pa.circum_radius[f]);
-      ids->InsertNextValue(f);
-    }
-    polydata->SetPoints(points);
-    polydata->GetPointData()->AddArray(ids);
-    polydata->GetPointData()->AddArray(circum_radius);
+    vtp.write(file_name);
+    m_pvd->record(file_name, time);
+  }
+  catch (runtime_error& e)
+  {
+    m_msg->msg(Messenger::ERROR,string("VTP output: ")+e.what());
+    throw;
+  }
+}
 
-    for (unsigned int f = 0; f < pa.sides.size(); f++)
+/*! Particles of the dump group as points. 
+ *  Cells of the data set are bonds and mesh edges (lines) and mesh faces (polygons). 
+ *  Cell data array Kind distinguishes them (1 - bond, 2 - mesh edge, 3 - mesh face).
+*/
+void Dump::vtp_particles(samos::VtpWriter& vtp)
+{
+  using samos::VtpArray;
+  const VtpArray::Type INT = VtpArray::Type::Int32, DBL = VtpArray::Type::Float64;
+  vector<int> particles = m_system->get_group(m_group)->get_particles();
+  Mesh& mesh = m_system->get_mesh();
+  bool has_mesh = (mesh.size() > 0);
+  BoxPtr box = m_system->get_box();
+  bool periodic = m_system->get_periodic();
+  
+  // Point data
+  samos::VtpArrayPtr ids = vtp.point_data.add("Id", INT);
+  samos::VtpArrayPtr types = vtp.point_data.add("Type", INT);
+  samos::VtpArrayPtr radii = vtp.point_data.add("Radius", DBL);
+  samos::VtpArrayPtr a0 = vtp.point_data.add("NativeArea", DBL);
+  samos::VtpArrayPtr vel = vtp.point_data.add("Velocity", DBL, 3);
+  samos::VtpArrayPtr force = vtp.point_data.add("Force", DBL, 3);
+  samos::VtpArrayPtr dir = vtp.point_data.add("Director", DBL, 3);
+  samos::VtpArrayPtr ndir = vtp.point_data.add("NDirector", DBL, 3);
+  samos::VtpArrayPtr stress = vtp.point_data.add("Stress", DBL, 9);
+  samos::VtpArrayPtr press = vtp.point_data.add("Pressure", DBL);
+  samos::VtpArrayPtr num_neigh = vtp.point_data.add("NumNeigh", INT);
+  samos::VtpArrayPtr boundary = vtp.point_data.add("Boundary", INT);
+  samos::VtpArrayPtr in_tissue = vtp.point_data.add("InTissue", INT);
+  samos::VtpArrayPtr image = vtp.point_data.add("Image", INT);
+  samos::VtpArrayPtr dual_area, dual_perim, shape;
+  if (has_mesh)
+  {
+    dual_area = vtp.point_data.add("DualArea", DBL);
+    dual_perim = vtp.point_data.add("DualPerimeter", DBL);
+    shape = vtp.point_data.add("ShapeIndex", DBL);
+  }
+  map<string, samos::VtpArrayPtr> force_components;
+  if (m_system->record_force_type() && !particles.empty())
+    for (auto& ft : m_system->get_particle(particles[0]).get_force_type())
+      force_components[ft.first] = vtp.point_data.add("Force_"+ft.first, DBL, 3);
+  
+  map<int,int> index;   // particle id -> point index 
+  for (int pid : particles)
+  {
+    Particle& p = m_system->get_particle(pid);
+    index[p.get_id()] = static_cast<int>(vtp.points.add(p.x, p.y, p.z));
+    ids->append(p.get_id());
+    types->append(p.get_type());
+    radii->append(p.get_radius());
+    a0->append(p.A0);
+    vel->append(p.vx, p.vy, p.vz);
+    force->append(p.fx, p.fy, p.fz);
+    dir->append(p.nx, p.ny, p.nz);
+    ndir->append(-p.nx, -p.ny, -p.nz);
+    stress->append(p.s_xx, p.s_xy, p.s_xz, p.s_yx, p.s_yy, p.s_yz, p.s_zx, p.s_zy, p.s_zz);
+    press->append(p.s_xx + p.s_yy + p.s_zz);
+    boundary->append(p.boundary ? 1 : 0);
+    in_tissue->append(p.in_tissue ? 1 : 0);
+    image->append(0);
+    bool in_mesh = has_mesh && p.get_id() < mesh.size() && mesh.get_vertices()[p.get_id()].attached;
+    if (in_mesh)
     {
-      face->GetPointIds()->SetNumberOfIds(pa.sides[f].size());
-      for (unsigned int d = 0; d < pa.sides[f].size(); d++)
-        face->GetPointIds()->SetId(d, pa.sides[f][d]);
-      faces->InsertNextCell(face);
-      areas->InsertNextValue(pa.area[f]);
-      perims->InsertNextValue(pa.perim[f]);
-      p0->InsertNextValue(pa.perim[f]/sqrt(pa.area[f]));
-      types->InsertNextValue(pa.type[f]);
+      Vertex& V = mesh.get_vertices()[p.get_id()];
+      num_neigh->append(V.n_edges);
+      dual_area->append(V.area);
+      dual_perim->append(V.perim);
+      shape->append(V.area > 0.0 ? V.perim/sqrt(V.area) : 0.0);
     }
-    
-    polydata->SetPolys(faces);
-    polydata->GetCellData()->AddArray(ids);
-    polydata->GetCellData()->AddArray(areas);
-    polydata->GetCellData()->AddArray(perims);
-    polydata->GetCellData()->AddArray(p0);
-    polydata->GetCellData()->AddArray(types);
+    else
+    {
+      num_neigh->append(p.coordination);
+      if (has_mesh)
+      {
+        dual_area->append(0.0);
+        dual_perim->append(0.0);
+        shape->append(0.0);
+      }
+    }
+    for (auto& fc : force_components)
+    {
+      ForceType& f = p.get_force_type()[fc.first];
+      fc.second->append(f.fx, f.fy, f.fz);
+    }
   }
   
-  // Write the file
-  vtkSmartPointer<vtkXMLPolyDataWriter> writer =  vtkSmartPointer<vtkXMLPolyDataWriter>::New();
-  writer->SetFileName(file_name.c_str());
-#if VTK_MAJOR_VERSION <= 5
-  writer->SetInput(polydata);
-#else
-  writer->SetInputData(polydata);
-#endif
-  writer->SetDataModeToAscii();
-  writer->Write();
+  // Point index of particle pid placed at position r. If r is a periodic image of the particle, 
+  // a new point (with Image = 1) that carries the data of the particle is added.
+  map<std::tuple<int,int,int,int>,int> images;
+  auto point_at = [&](int pid, double x, double y, double z) -> std::int64_t
+  {
+    int k = index.at(pid);
+    Particle& p = m_system->get_particle(pid);
+    int nx = (periodic && box->Lx > 0.0) ? static_cast<int>(lround((x - p.x)/box->Lx)) : 0;
+    int ny = (periodic && box->Ly > 0.0) ? static_cast<int>(lround((y - p.y)/box->Ly)) : 0;
+    int nz = (periodic && box->Lz > 0.0) ? static_cast<int>(lround((z - p.z)/box->Lz)) : 0;
+    if (nx == 0 && ny == 0 && nz == 0)
+      return k;
+    auto key = std::make_tuple(pid, nx, ny, nz);
+    auto it = images.find(key);
+    if (it != images.end())
+      return it->second;
+    int n = static_cast<int>(vtp.points.add(p.x + nx*box->Lx, p.y + ny*box->Ly, p.z + nz*box->Lz));
+    for (const samos::VtpArrayPtr& a : vtp.point_data.arrays())
+    {
+      if (a == image) a->append(1);
+      else a->append_copy(k);
+    }
+    images[key] = n;
+    return n;
+  };
+  // Position of particle j unwrapped next to particle i
+  auto unwrap = [&](const Particle& pi, const Particle& pj, double& x, double& y, double& z)
+  {
+    double dx = pj.x - pi.x, dy = pj.y - pi.y, dz = pj.z - pi.z;
+    m_system->apply_periodic(dx, dy, dz);
+    x = pi.x + dx;  y = pi.y + dy;  z = pi.z + dz;
+  };
+  
+  // Cell data (lines first, then polygons)
+  samos::VtpArrayPtr kind = vtp.cell_data.add("Kind", INT);
+  samos::VtpArrayPtr length = vtp.cell_data.add("Length", DBL);
+  samos::VtpArrayPtr area = vtp.cell_data.add("Area", DBL);
+  samos::VtpArrayPtr boundary_cell = vtp.cell_data.add("Boundary", INT);
+  
+  if (m_include_bonds)
+    for (int b = 0; b < m_system->num_bonds(); b++)
+    {
+      Bond& bond = m_system->get_bond(b);
+      if (index.find(bond.i) == index.end() || index.find(bond.j) == index.end()) continue;
+      Particle& pi = m_system->get_particle(bond.i);
+      Particle& pj = m_system->get_particle(bond.j);
+      double x, y, z;
+      unwrap(pi, pj, x, y, z);
+      vtp.lines.add({point_at(bond.i, pi.x, pi.y, pi.z), point_at(bond.j, x, y, z)});
+      kind->append(1);
+      length->append(sqrt((x-pi.x)*(x-pi.x) + (y-pi.y)*(y-pi.y) + (z-pi.z)*(z-pi.z)));
+      area->append(0.0);
+      boundary_cell->append(0);
+    }
+  
+  if (has_mesh && m_include_mesh)
+  {
+    vector<Edge>& edges = mesh.get_edges();
+    for (Edge& e : edges)
+    {
+      if (e.from > e.to) continue;   // each edge is stored as two half-edges
+      if (index.find(e.from) == index.end() || index.find(e.to) == index.end()) continue;
+      Particle& pi = m_system->get_particle(e.from);
+      Particle& pj = m_system->get_particle(e.to);
+      double x, y, z;
+      unwrap(pi, pj, x, y, z);
+      vtp.lines.add({point_at(e.from, pi.x, pi.y, pi.z), point_at(e.to, x, y, z)});
+      kind->append(2);
+      length->append(sqrt((x-pi.x)*(x-pi.x) + (y-pi.y)*(y-pi.y) + (z-pi.z)*(z-pi.z)));
+      area->append(0.0);
+      boundary_cell->append((e.boundary || edges[e.pair].boundary) ? 1 : 0);
+    }
+    for (Face& f : mesh.get_faces())
+    {
+      if (f.is_hole) continue;
+      bool in_group = true;
+      for (int v : f.vertices)
+        if (index.find(v) == index.end()) in_group = false;
+      if (!in_group) continue;
+      Particle& p0 = m_system->get_particle(f.vertices[0]);
+      vector<std::int64_t> poly;
+      for (int v : f.vertices)
+      {
+        double x, y, z;
+        unwrap(p0, m_system->get_particle(v), x, y, z);
+        poly.push_back(point_at(v, x, y, z));
+      }
+      vtp.polygons.add(poly);
+      kind->append(3);
+      length->append(0.0);
+      area->append(f.area);
+      boundary_cell->append(f.boundary ? 1 : 0);
+    }
+  }
 }
-#endif
+
+/*! Cells of a tissue as polygons (dual mesh). 
+ *  Points are polygon corners (circumcentres or centroids of mesh faces). 
+ *  Each polygon carries the data of the particle (cell centre) it belongs to.
+*/
+void Dump::vtp_cells(samos::VtpWriter& vtp)
+{
+  using samos::VtpArray;
+  const VtpArray::Type INT = VtpArray::Type::Int32, DBL = VtpArray::Type::Float64;
+  Mesh& mesh = m_system->get_mesh();
+  if (mesh.size() == 0)
+  {
+    m_msg->msg(Messenger::ERROR,"VTP output of cells (dual) requires a mesh, i.e., a tissue simulation with triangulation.");
+    throw runtime_error("VTP output of cells requires a mesh.");
+  }
+  PlotArea& pa = mesh.plot_area(m_dual_boundary);
+  
+  samos::VtpArrayPtr circum_radius = vtp.point_data.add("CircumRadius", DBL);
+  for (size_t k = 0; k < pa.points.size(); k++)
+  {
+    vtp.points.add(pa.points[k].x, pa.points[k].y, pa.points[k].z);
+    circum_radius->append(pa.circum_radius[k]);
+  }
+  
+  samos::VtpArrayPtr ids = vtp.cell_data.add("Id", INT);
+  samos::VtpArrayPtr types = vtp.cell_data.add("Type", INT);
+  samos::VtpArrayPtr areas = vtp.cell_data.add("Area", DBL);
+  samos::VtpArrayPtr perims = vtp.cell_data.add("Perimeter", DBL);
+  samos::VtpArrayPtr shape = vtp.cell_data.add("ShapeIndex", DBL);
+  samos::VtpArrayPtr a0 = vtp.cell_data.add("NativeArea", DBL);
+  samos::VtpArrayPtr num_neigh = vtp.cell_data.add("NumNeigh", INT);
+  samos::VtpArrayPtr boundary = vtp.cell_data.add("Boundary", INT);
+  samos::VtpArrayPtr centre = vtp.cell_data.add("Centre", DBL, 3);
+  samos::VtpArrayPtr vel = vtp.cell_data.add("Velocity", DBL, 3);
+  samos::VtpArrayPtr force = vtp.cell_data.add("Force", DBL, 3);
+  samos::VtpArrayPtr dir = vtp.cell_data.add("Director", DBL, 3);
+  samos::VtpArrayPtr stress = vtp.cell_data.add("Stress", DBL, 9);
+  for (size_t f = 0; f < pa.sides.size(); f++)
+  {
+    vtp.polygons.add(vector<std::int64_t>(pa.sides[f].begin(), pa.sides[f].end()));
+    Particle& p = m_system->get_particle(pa.vertex[f]);
+    Vertex& V = mesh.get_vertices()[pa.vertex[f]];
+    ids->append(p.get_id());
+    types->append(pa.type[f]);
+    areas->append(pa.area[f]);
+    perims->append(pa.perim[f]);
+    shape->append(pa.area[f] > 0.0 ? pa.perim[f]/sqrt(pa.area[f]) : 0.0);
+    a0->append(p.A0);
+    num_neigh->append(V.n_edges);
+    boundary->append(p.boundary ? 1 : 0);
+    centre->append(p.x, p.y, p.z);
+    vel->append(p.vx, p.vy, p.vz);
+    force->append(p.fx, p.fy, p.fz);
+    dir->append(p.nx, p.ny, p.nz);
+    stress->append(p.s_xx, p.s_xy, p.s_xz, p.s_yx, p.s_yy, p.s_yz, p.s_zx, p.s_zy, p.s_zz);
+  }
+}

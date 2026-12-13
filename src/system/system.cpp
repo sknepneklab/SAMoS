@@ -69,6 +69,7 @@ System::System(const string& input_filename, MessengerPtr msg, BoxPtr box) : m_m
                                                                              m_has_boundary_neighbours(false),
                                                                              m_record_force_type(false)
 {
+  m_mesh.set_box(m_box, m_periodic);
   vector<int> types;
   vector<string> s_line;
   map<string, int> column_key;
@@ -1157,6 +1158,14 @@ void System::update_mesh()
     {
       Particle& p = m_particles[i];
       m_mesh.update(p);
+    }
+    // If a cell centre moved across an edge of its star, the triangulation folded over. Edge flips
+    // cannot repair it and the mesh has to be rebuilt from scratch before forces are computed again.
+    if (m_mesh.is_triangulation() && m_mesh.has_inverted_faces())
+    {
+      m_msg->msg(Messenger::INFO,"Mesh contains inverted triangles. It will be rebuilt.");
+      this->set_force_nlist_rebuild(true);
+      return;
     }
     bool converged = false;
     int iter = 0;

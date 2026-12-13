@@ -34,7 +34,7 @@
 namespace
 {
   // Shorthand for the "type, params=None, /, **kwargs" signature
-  #define SAMOS_PARAMS_ARGS "type"_a, "params"_a = nb::none(), "kwargs"_a
+  #define SAMOS_PARAMS_ARGS "name"_a, "params"_a = nb::none(), "kwargs"_a
 
   void info(SystemPtr sys, const std::string& text) { sys->get_messenger()->msg(Messenger::INFO, text); }
 }
@@ -68,7 +68,7 @@ void export_interactions(nb::module_& m)
            pairs_type p = to_params(params, kw);
            pot.add_pair_potential(type, registry().make_pair_potential(type, pot.get_system(), nlist, p));
            info(pot.get_system(), "Added " + type + " to the list of pair potentials.");
-         }, "type"_a, "nlist"_a, "params"_a = nb::none(), "kwargs"_a,
+         }, "name"_a, "nlist"_a, "params"_a = nb::none(), "kwargs"_a,
          "Add a pair potential, e.g. add_pair('soft', nlist, k=10.0, a=1.0).")
     .def("add_external", [](Potential& pot, const std::string& type, nb::handle params, nb::kwargs kw)
          {
@@ -120,7 +120,7 @@ void export_interactions(nb::module_& m)
            pairs_type p = to_params(params, kw);
            a.add_pair_align(type, registry().make_pair_aligner(type, a.get_system(), nlist, p));
            info(a.get_system(), "Added " + type + " to the list of pairwise aligners.");
-         }, "type"_a, "nlist"_a, "params"_a = nb::none(), "kwargs"_a,
+         }, "name"_a, "nlist"_a, "params"_a = nb::none(), "kwargs"_a,
          "Add a pairwise alignment, e.g. add_pair('polar', nlist, J=1.0).")
     .def("add_external", [](Aligner& a, const std::string& type, nb::handle params, nb::kwargs kw)
          {

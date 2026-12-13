@@ -51,7 +51,6 @@ from ._samos import (
     System,
     available,
     has_cgal,
-    has_vtk,
 )
 
 __version__ = "0.2.0"
@@ -72,5 +71,4 @@ __all__ = [
     "System",
     "available",
     "has_cgal",
-    "has_vtk",
 ]

@@ -58,37 +58,31 @@ public:
   }
   
   //! Add two vectors
-  Vector3d operator+(const Vector3d& v)
+  Vector3d operator+(const Vector3d& v) const
   {
     return Vector3d(x + v.x, y + v.y, z + v.z);
   }
   
   //! Subtract two vectors
-  Vector3d operator-(const Vector3d& v)
-  {
-    return Vector3d(x - v.x, y - v.y, z - v.z);
-  }
-  
-  //! Subtract two vectors (constant version)
   Vector3d operator-(const Vector3d& v) const
   {
     return Vector3d(x - v.x, y - v.y, z - v.z);
   }
   
   //! Negate a vector
-  Vector3d operator-()
+  Vector3d operator-() const
   {
     return Vector3d(-x, -y, -z);
   }
   
   //! Scale vector by a constant
-  Vector3d operator*(const double c)
+  Vector3d operator*(const double c) const
   {
     return Vector3d(c*x, c*y, c*z);
   }
   
   //! Test equality
-  bool operator==(const Vector3d& v)
+  bool operator==(const Vector3d& v) const
   {
     return (x == v.x && y == v.y && z == v.z);
   }
@@ -108,28 +102,28 @@ public:
   }
   
   //! Euclidean dot product with another vector
-  double dot(const Vector3d& v)
+  double dot(const Vector3d& v) const
   {
     return x*v.x + y*v.y + z*v.z;
   }
   
   //! Cross prduct with another vector
-  Vector3d cross(const Vector3d& v)
+  Vector3d cross(const Vector3d& v) const
   {
     return Vector3d(y*v.z - z*v.y, z*v.x - x*v.z, x*v.y - y*v.x);
   }
   
   //! Vector length 
-  double len() { return std::sqrt(x*x + y*y + z*z); }
+  double len() const { return std::sqrt(x*x + y*y + z*z); }
   
   //! Vector length squared
-  double len2() { return x*x + y*y + z*z; }
+  double len2() const { return x*x + y*y + z*z; }
   
   //! Rescale vactor
   void scale(double s) { x *= s; y *= s;  z *= s;  }
   
   //! Return rescale vactor
-  Vector3d scaled(double s) { return Vector3d(s*x,s*y,s*z);  }
+  Vector3d scaled(double s) const { return Vector3d(s*x,s*y,s*z);  }
   
   //! Make the vector has unit lenght
   void normalize()
@@ -140,7 +134,7 @@ public:
   }
   
   //! Return unit vector in the direction of this vector
-  Vector3d unit()
+  Vector3d unit() const
   {
     double len = this->len();
     if (len != double(0))
@@ -149,7 +143,7 @@ public:
   }
   
   //! Get the part of the vector parallel to a given vector
-  Vector3d parallel_projection(const Vector3d& v)
+  Vector3d parallel_projection(const Vector3d& v) const
   {
     Vector3d n = v;
     n.normalize();
@@ -158,14 +152,14 @@ public:
   }
   
   //! Get the part normal to a given vector
-  Vector3d perp_projection(const Vector3d& v)
+  Vector3d perp_projection(const Vector3d& v) const
   {
     Vector3d n = this->parallel_projection(v);
     return Vector3d(x-n.x, y-n.y, z-n.z);
   }
   
   //! Rotate vector by \f$ \phi \f$ around another vector
-  Vector3d rotate(const double phi, const Vector3d& v)
+  Vector3d rotate(const double phi, const Vector3d& v) const
   {
     double s = std::sin(phi);
     double c = std::cos(phi);
@@ -200,7 +194,7 @@ ostream& operator<<(ostream&, const Vector3d&);
 double dot(const Vector3d&, const Vector3d&);
 //Vector3d cross(const Vector3d&, const Vector3d&);
 //Vector3d operator*(const double, const Vector3d&);
-double angle(Vector3d&, Vector3d&, const Vector3d&);
+double angle(const Vector3d&, const Vector3d&, const Vector3d&);
 Vector3d mirror(Vector3d&, Vector3d&, Vector3d&);
 
 #endif

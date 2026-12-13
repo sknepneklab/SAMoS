@@ -36,6 +36,7 @@
 #include "vertex.hpp"
 #include "edge.hpp"
 #include "face.hpp"
+#include "box.hpp"
 
 #include <vector>
 #include <map>
@@ -76,6 +77,7 @@ typedef struct
   vector<double> perim;
   vector<double> circum_radius;
   vector<int> type;
+  vector<int> vertex;            //!< id of the vertex (cell centre) each polygon belongs to
   vector<int> boundary_faces;
 } PlotArea;
 
@@ -92,7 +94,8 @@ public:
            m_is_triangulation(true), 
            m_max_face_perim(20.0),
            m_circumcenter(true),
-           m_has_dangling(false)
+           m_has_dangling(false),
+           m_periodic(false)
   {   }
   
   //! Get mesh size
@@ -128,6 +131,56 @@ public:
   
   //! Resets the mesh
   void reset();
+
+  //! Set the simulation box and boundary conditions used in all geometric computations.
+  //! In a periodic system all relative positions (edges, face centres, cell polygons)
+  //! are computed using the minimum image convention. This requires that every edge 
+  //! of the mesh is shorter than half of the box size, which is checked when the mesh is built.
+  //! \param box simulation box
+  //! \param periodic if true, apply periodic boundary conditions
+  void set_box(BoxPtr box, bool periodic)
+  {
+    m_box = box;
+    m_periodic = periodic && (box != nullptr);
+  }
+
+  //! Returns true if the mesh is periodic
+  bool periodic() const { return m_periodic; }
+
+  //! Returns true if all faces (apart from holes) are triangles
+  bool is_triangulation() const { return m_is_triangulation; }
+
+  //! Displacement vector pointing from a to b (minimum image convention for periodic systems)
+  //! \param a starting point
+  //! \param b end point
+  Vector3d delta(const Vector3d& a, const Vector3d& b) const
+  {
+    Vector3d d(b.x - a.x, b.y - a.y, b.z - a.z);
+    if (m_periodic)
+    {
+      if (m_box->Lx > 0.0) d.x -= m_box->Lx*std::rint(d.x/m_box->Lx);
+      if (m_box->Ly > 0.0) d.y -= m_box->Ly*std::rint(d.y/m_box->Ly);
+      if (m_box->Lz > 0.0) d.z -= m_box->Lz*std::rint(d.z/m_box->Lz);
+    }
+    return d;
+  }
+
+  //! Periodic image of point r that is closest to the reference point ref
+  //! \param ref reference point
+  //! \param r point
+  Vector3d image(const Vector3d& ref, const Vector3d& r) const { return ref + this->delta(ref, r); }
+
+  //! Position of the centre of face f unwrapped next to vertex v (i.e., as seen from v)
+  //! \param f face index
+  //! \param v vertex index
+  Vector3d face_centre(int f, int v) const { return this->image(m_vertices[v].r, m_faces[f].rc); }
+
+  //! Ordered (counterclockwise) corners of the dual polygon (cell) of vertex v.
+  //! All corners are unwrapped next to the position of the vertex. For a boundary vertex,
+  //! the polygon is closed through the position of the vertex itself, which then appears as
+  //! the first corner.
+  //! \param v vertex index
+  vector<Vector3d> dual_polygon(int v) const;
   
   //! Sets the circumcenter flag
   //! \param val value of the circumcenter flag
@@ -202,6 +255,9 @@ public:
   //! Mesh equiangulation
   bool equiangulate();
   
+  //! Returns true if the mesh contains inverted (clockwise oriented) triangles
+  bool has_inverted_faces() const;
+  
   //! Face centre Jacobian
   void fc_jacobian(int);
   
@@ -260,6 +316,8 @@ private:
   double m_max_face_perim;    //!< If face perimeter is greater than this value, reject face and treat it as a hole.
   bool m_circumcenter;        //!< If true, compute face circumcenters. Otherwise compute geometric centre. 
   bool m_has_dangling;        //!< If true, the mesh will have dangling vertices (i.e., vertices with only two neighbours)
+  BoxPtr m_box;               //!< Simulation box (needed for periodic boundary conditions)
+  bool m_periodic;            //!< If true, the mesh is periodic
     
   vector<Vertex> m_vertices;           //!< Contains all vertices
   vector<Edge> m_edges;                //!< Contains all edge
@@ -313,8 +371,8 @@ private:
       const Vertex& V3 = m_mesh.m_vertices[E2.from];
       const Vertex& V4 = m_mesh.m_vertices[E2.to];
       
-      double r12 = (V1.r - V2.r).len();
-      double r34 = (V3.r - V4.r).len();
+      double r12 = m_mesh.delta(V1.r, V2.r).len();
+      double r34 = m_mesh.delta(V3.r, V4.r).len();
       
       return (r12 > r34);
     }
@@ -333,8 +391,8 @@ private:
       const Face& f1 = m_mesh.m_faces[m_mesh.m_edges[E1.pair].face];
       const Face& f2 = m_mesh.m_faces[m_mesh.m_edges[E2.pair].face];
       
-      double r1 = (m_mesh.m_vertices[f1.vertices[0]].r-f1.rc).len();
-      double r2 = (m_mesh.m_vertices[f2.vertices[0]].r-f2.rc).len();
+      double r1 = m_mesh.delta(m_mesh.m_vertices[f1.vertices[0]].r, f1.rc).len();
+      double r2 = m_mesh.delta(m_mesh.m_vertices[f2.vertices[0]].r, f2.rc).len();
         
       return (r1 > r2);
     }

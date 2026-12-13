@@ -95,14 +95,14 @@ void Mesh::generate_faces()
       {
         Vertex& Vp = m_vertices[vp];
         Vertex& Vn = m_vertices[vn];
-        Vector3d ri = Vn.r - Vp.r;
+        Vector3d ri = this->delta(Vp.r, Vn.r);
         angles.clear();
         for (unsigned int e = 0; e < Vn.edges.size(); e++)
         {
           Edge& Ej = m_edges[Vn.edges[e]];
           if (!Ej.visited && Ej.to != vp)
           {
-            Vector3d rj = m_vertices[Ej.to].r - Vn.r;
+            Vector3d rj = this->delta(Vn.r, m_vertices[Ej.to].r);
             angles.push_back(make_pair(e,M_PI - angle(ri,rj,Vn.N)));
           }
         }
@@ -157,6 +157,7 @@ void Mesh::update_dual_mesh()
     {
       this->compute_angles(f);
       this->compute_centre(f);     
+      this->face_area(f);
     }
     this->fc_jacobian(f);
   }   
@@ -209,17 +210,15 @@ void Mesh::postprocess(bool flag)
 
 /*! Computes centre of a face. If the face is not triangle, compute geometric centre.
  *  If the face is a triangle, compute circumcenter or geometric center depending on the
- *  value of the m_circumcenter flag. Always compute geometric centre for faces at the boundary.
- *  the Face object.
+ *  value of the m_circumcenter flag. The centre is stored in the Face object 
+ *  (in a periodic system it is unwrapped next to the first vertex of the face).
  *  \param id of the face 
 */
 void Mesh::compute_centre(int f)
 {
   Face& face = m_faces[f];
   
-  bool geom = false;
-  if (face.n_sides > 3)
-    geom = true;
+  bool geom = (face.n_sides > 3) || !m_circumcenter;
   
   if (geom) this->compute_geometric_centre(f);
   else this->compute_circumcentre(f);  
@@ -244,8 +243,8 @@ void Mesh::compute_angles(int f)
     Vector3d& ri = m_vertices[face.vertices[i]].r;
     Vector3d& ri_m = m_vertices[face.vertices[i_m]].r;
     Vector3d& ri_p = m_vertices[face.vertices[i_p]].r;
-    Vector3d dr1 = (ri_p - ri).unit();
-    Vector3d dr2 = (ri_m - ri).unit();
+    Vector3d dr1 = this->delta(ri, ri_p).unit();
+    Vector3d dr2 = this->delta(ri, ri_m).unit();
     face.angles.push_back(dr1.dot(dr2));
     //face.angles.push_back(std::abs(angle(dr1,dr2,m_vertices[face.vertices[i]].N)));
   }
@@ -259,75 +258,93 @@ void Mesh::order_star(int v)
   Vertex& V = m_vertices[v];
   V.neigh.clear();
   V.faces.clear();
-  vector<int> edges;
   
   if (V.edges.size() == 0)
+  {
     V.attached = false;
+    return;
+  }
+
+  // Pick the first edge of the star. For a boundary vertex, it is the edge whose pair 
+  // belongs to the hole, so that the hole is the last face in the star.
+  int start = -1;
+  if (!V.boundary)
+    start = V.edges[0];
   else
   {
-    if (!V.boundary)      // For internal vertices just pick the first edge
-      edges.push_back(V.edges[0]);
-    else                  // For a boundary vertex, first edge in the star is always the one with its pair being a boundary edge
-    {
-      for (unsigned int e = 0; e < V.edges.size(); e++)
+    for (int e : V.edges)
+      if (m_edges[m_edges[e].pair].boundary)
       {
-        Edge& E = m_edges[V.edges[e]];
-        if (m_edges[E.pair].boundary)
-        {
-          edges.push_back(E.id);
-          break;
-        }
+        start = e;
+        break;
       }
-    }
-    int i = 0;
-    while(edges.size() < V.edges.size())
+  }
+  if (start < 0)
+    throw runtime_error("Mesh: unable to find the first edge in the star of boundary vertex "+lexical_cast<string>(v)+".");
+
+  // Walk around the vertex using the half-edge structure. Faces are oriented counterclockwise, so 
+  // for an outgoing half-edge h, the half-edge g of face(h) that ends at the vertex is followed 
+  // (counterclockwise around the vertex) by the outgoing half-edge pair(g). This ordering is purely
+  // topological and remains valid after edge flips. 
+  vector<int> edges;
+  edges.push_back(start);
+  int h = start;
+  while (true)
+  {
+    int g = m_edges[h].next;
+    int guard = 0;
+    while (m_edges[g].to != v)
     {
-      Edge& Ei = m_edges[edges[i++]];
-      Vertex& Vi = m_vertices[Ei.to];
-      Vector3d ri = Vi.r - V.r;
-      double min_angle = 2.0*M_PI;
-      int next_edge;
-      for (unsigned int e = 0; e < V.edges.size(); e++)
-      {
-        Edge& Ej = m_edges[V.edges[e]];
-        if (find(edges.begin(), edges.end(), Ej.id) == edges.end())  // Check if the edge has not already been included (note that most likely we don't even need this test, since angles are ordered)
-        {
-          Vertex& Vj = m_vertices[Ej.to];
-          Vector3d rj = Vj.r - V.r;
-          double ang = angle(ri,rj,V.N);
-          ang = (ang >= 0.0) ? ang : 2.0*M_PI+ang;
-          if (ang < min_angle)
-          {
-            min_angle = ang;
-            next_edge = Ej.id;
-          }
-        }
-      }
-      edges.push_back(next_edge);
+      g = m_edges[g].next;
+      if (++guard > m_nedge)
+        throw runtime_error("Mesh: face loop does not return to vertex "+lexical_cast<string>(v)+".");
     }
-    copy(edges.begin(),edges.end(),V.edges.begin());
-    // Here we handle neighbours and faces 
-    for (int e = 0; e < V.n_edges; e++)
-    {
-      Edge& E = m_edges[V.edges[e]];
-      V.neigh.push_back(E.to);
-      V.faces.push_back(E.face);
-    }
-    
-    // Vertex star is not ordered
-    V.ordered = true;
-    // Make sure that the star of the boundary is in proper order
-    if (V.boundary)
-      this->order_boundary_star(V.id);
-    this->order_dual(v);
+    h = m_edges[g].pair;
+    if (h == start) break;
+    edges.push_back(h);
+    if (edges.size() > V.edges.size())
+      throw runtime_error("Mesh: inconsistent star of vertex "+lexical_cast<string>(v)+".");
+  }
+  if (edges.size() != V.edges.size())
+    throw runtime_error("Mesh: star of vertex "+lexical_cast<string>(v)+" is not a single fan of faces (the vertex is likely a pinch point of the tissue).");
+  copy(edges.begin(),edges.end(),V.edges.begin());
+  // Here we handle neighbours and faces 
+  for (int e = 0; e < V.n_edges; e++)
+  {
+    Edge& E = m_edges[V.edges[e]];
+    V.neigh.push_back(E.to);
+    V.faces.push_back(E.face);
   }
   
+  V.ordered = true;
+  // Make sure that the star of the boundary is in proper order
+  if (V.boundary)
+    this->order_boundary_star(V.id);
+  this->order_dual(v);
 }
 
-/*! Order dual vertices in the star. This is important as it may happen that 
- *  triangles within the star become obtuse which may lead to wrong ordering of 
- *  dual centres and areas and perimeters not being properly ordered.
- *  We need to check this after every time step.
+/*! Returns true if at least one triangle of the mesh is inverted, i.e., its orientation with 
+ *  respect to the surface normal is not counterclockwise. This happens if a vertex moves across 
+ *  an edge of its star. Such a mesh cannot be repaired by edge flips and has to be rebuilt.
+*/
+bool Mesh::has_inverted_faces() const
+{
+  for (const Face& face : m_faces)
+  {
+    if (face.is_hole || face.n_sides != 3) continue;
+    const Vertex& V0 = m_vertices[face.vertices[0]];
+    Vector3d r1 = this->delta(V0.r, m_vertices[face.vertices[1]].r);
+    Vector3d r2 = this->delta(V0.r, m_vertices[face.vertices[2]].r);
+    if (dot(cross(r1, r2), V0.N) <= 0.0)
+      return true;
+  }
+  return false;
+}
+
+/*! Order dual vertices (corners of the cell polygon) of a vertex and record 
+ *  which neighbour lies across each junction. The ordering follows the (ordered) 
+ *  vertex star, i.e., it is topological and does not depend on the positions of the 
+ *  face centres.
  *  \param v vertex id
 */
 void Mesh::order_dual(int v)
@@ -345,122 +362,79 @@ void Mesh::order_dual(int v)
     throw runtime_error("Vertex star has to be ordered before we can order its dual.");
   }
   
-  Vector3d fc(0.0,0.0,0.0);
-  for (unsigned int f = 0; f < V.faces.size(); f++)
-  {
-    Face& face = m_faces[V.faces[f]];
-    if (face.is_hole)
-      fc += V.r;
-    else
-      fc += face.rc;
-  }
-  fc.scale(1.0/static_cast<double>(V.faces.size()));
-  
-  // Now we order duals. This is important for proper computation of areas and force
-  if (!V.boundary)
-  {
-    V.dual.push_back(V.faces[0]);
-    V.dual_neighbour_map.push_back(V.neigh[0]);
-  }
-  else
-  {
-    Vector3d r0 =  m_vertices[V.neigh[0]].r - V.r;
-    double min_angle = M_PI;
-    int fface = 0;
-    for (unsigned int f = 0; f < V.faces.size(); f++)
-    {
-       Face& face = m_faces[V.faces[f]];
-       if (!face.is_hole)
-       {
-         Vector3d r1 = face.rc - V.r;
-         double ang = angle(r0,r1,V.N);
-         if (ang > -0.5*M_PI && ang < min_angle)
-         {
-           min_angle = ang;
-           fface = f;
-         }
-       }
-     }
-     V.dual.push_back(V.faces[fface]);
-     V.dual_neighbour_map.push_back(V.neigh[fface]);
-  }
-  int i = 0;
-  while(V.dual.size() < V.faces.size())
-  {
-    Face& Fi = m_faces[V.dual[i]];
-    Vector3d ri;
-    if (V.boundary)
-      ri = Fi.rc - V.r;
-    else
-      ri = Fi.rc - fc;
-    double min_angle = 2.0*M_PI;
-    int next_dual;
-    bool can_add = false;
-    int face_index;
-    for (unsigned int f = 0; f < V.faces.size(); f++)
-    {
-      Face& Fj = m_faces[V.faces[f]];
-      if (!Fj.is_hole)
-      {
-        if (find(V.dual.begin(), V.dual.end(), Fj.id) == V.dual.end())  
-        {
-          Vector3d rj;
-          if (V.boundary)
-            rj = Fj.rc - V.r;
-          else
-            rj = Fj.rc - fc;
-          double ang = angle(ri,rj,V.N);
-          ang = (ang >= 0.0) ? ang : 2.0*M_PI+ang;
-          if (ang < min_angle)
-          {
-            min_angle = ang;
-            next_dual = Fj.id;
-            face_index = f;
-            can_add = true;
-          }
-        }
-      }
-    }
-    if (can_add)
-    {
-      V.dual.push_back(next_dual);
-      V.dual_neighbour_map.push_back(V.neigh[face_index]);
-      i++;
-    }
-    if (!can_add && (static_cast<int>(V.dual.size()) != V.n_faces-1))
-    {
-      cerr << endl;
-      cerr << "Unable to order dual vertices of vertex " << V.id << ". There is likely a problem with the mesh itself. ";
-      cerr << "Such problems typically arise if the parameters lead to situations such as a very thin (one-cell-wide) neck of cells or ";
-      cerr << "a part of the system trying to detach from the bulk, which is currently not supported. " << endl;
-      //this->debug_dump("test.off");
-      throw runtime_error("Unable to order vertex dual.");
-    }
-    // for boundary vertices add the hole to the end
-    if (V.boundary && (static_cast<int>(V.dual.size()) == V.n_faces-1))
-      V.dual.push_back(V.faces[V.n_faces-1]);
-  }
-  //Not necessary, faces and neighbours line up closely enough
-  //rotate(V.dual_neighbour_map.begin(), V.dual_neighbour_map.begin()+1, V.dual_neighbour_map.end());
+  // The vertex star is ordered counterclockwise (with respect to the local normal), and 
+  // consecutive faces in the star share an edge. Therefore, the order of the faces in the star 
+  // *is* the order of the corners of the dual polygon. This purely topological ordering is 
+  // consistent with the energy and its derivatives (forces), which are computed for a polygon 
+  // with a fixed sequence of corners. For a boundary vertex the star has been rotated such 
+  // that the hole is the last face.
+  for (int f = 0; f < V.n_faces; f++)
+    V.dual.push_back(V.faces[f]);
+  if (V.boundary && !m_faces[V.dual.back()].is_hole)
+    throw runtime_error("Mesh: the star of boundary vertex "+lexical_cast<string>(V.id)+" does not end with a hole.");
 
-  // Make sure that dual has the same number of elements as there are faces in the star 
-  assert(V.dual.size() == V.faces.size());
+  // dual_neighbour_map[k] is the vertex across the junction that connects corners dual[k-1] and dual[k],
+  // i.e., the common vertex (other than V) of the two consecutive faces.
+  int n = V.dual.size();
+  for (int k = 0; k < n; k++)
+  {
+    const Face& Fm = m_faces[V.dual[(k == 0) ? n - 1 : k - 1]];
+    const Face& F  = m_faces[V.dual[k]];
+    int across = -1;
+    if (!(Fm.is_hole || F.is_hole))
+    {
+      for (int vf : F.vertices)
+        if (vf != V.id && find(Fm.vertices.begin(), Fm.vertices.end(), vf) != Fm.vertices.end())
+        {
+          across = vf;
+          break;
+        }
+      if (across < 0)
+        throw runtime_error("Mesh: consecutive faces "+lexical_cast<string>(Fm.id)+" and "+lexical_cast<string>(F.id)+" in the star of vertex "+lexical_cast<string>(V.id)+" do not share an edge.");
+    }
+    V.dual_neighbour_map.push_back(across);
+  }
 
   // And update area
   this->dual_area(V.id);
 }
 
+/*! Corners of the dual polygon of a vertex, unwrapped next to the vertex.
+ *  For an internal vertex these are the centres of all faces in its star in 
+ *  counterclockwise order. For a boundary vertex, the polygon starts at the position 
+ *  of the vertex itself, followed by the centres of all non-hole faces. 
+ *  \param v vertex index
+*/
+vector<Vector3d> Mesh::dual_polygon(int v) const
+{
+  const Vertex& V = m_vertices[v];
+  vector<Vector3d> corners;
+  if (!V.attached || V.dual.empty()) return corners;
+  if (!V.boundary)
+  {
+    for (int f : V.dual)
+      corners.push_back(this->face_centre(f, v));
+  }
+  else
+  {
+    corners.push_back(V.r);
+    for (unsigned int f = 0; f + 1 < V.dual.size(); f++)
+      corners.push_back(this->face_centre(V.dual[f], v));
+  }
+  return corners;
+}
+
 /*! Compute dual area by using expression 
  *  \f$ A_i = \frac{1}{2}\sum_{\mu}\left(\vec r_\mu\times\vec r_{\mu+1}\right)\cdot\vec n_i \f$
  *  were \f$ \vec r_\mu \f$ is the coodinate of the cetre of face \f$ \mu \f$ and \f$ \vec n_i \f$ 
- *  is the normal vector to the vertex.
+ *  is the normal vector to the vertex. Corners are taken relative to the vertex position,
+ *  which is exact for a closed polygon and avoids loss of precision (and is valid in periodic systems).
  *  \note We assume that faces are ordered, otherwise the result will be 
  *  wrong.
  *  \param v vertex index
 */
 double Mesh::dual_area(int v)
 {
-
   Vertex& V = m_vertices[v];
   if (!V.attached) return 0.0;
 
@@ -472,28 +446,14 @@ double Mesh::dual_area(int v)
 
   V.area = 0.0;
   if (V.dual.size() < 3) return V.area;
-  if (!V.boundary)
+  vector<Vector3d> corners = this->dual_polygon(v);
+  int n = corners.size();
+  for (int k = 0; k < n; k++)
   {
-    for (int f = 0; f < V.n_faces; f++)
-    {
-      int fn = (f == V.n_faces - 1) ? 0 : f + 1;
-      Face& F = m_faces[V.dual[f]];
-      Face& Fn = m_faces[V.dual[fn]];
-      V.area += dot(cross(F.rc,Fn.rc),V.N);
-    }
+    Vector3d a = corners[k] - V.r;
+    Vector3d b = corners[(k + 1) % n] - V.r;
+    V.area += dot(cross(a, b), V.N);
   }
-  else
-  {
-    V.area = dot(cross(V.r,m_faces[V.dual[0]].rc),V.N);
-    for (int f = 0; f < V.n_faces-2; f++)
-    {
-      Face& F = m_faces[V.dual[f]];
-      Face& Fn = m_faces[V.dual[f+1]];
-      V.area += dot(cross(F.rc,Fn.rc),V.N);
-    }
-    V.area += dot(cross(m_faces[V.dual[V.n_faces-2]].rc,V.r),V.N);
-  }
-  
   V.area *= 0.5;
   
   return V.area;
@@ -514,27 +474,11 @@ double Mesh::dual_perimeter(int v)
     throw runtime_error("Vertex star has to be ordered before dual premeter can be computed.");
   
   V.perim = 0.0;
-  if (!V.boundary)
-  {
-    for (int f = 0; f < V.n_faces; f++)
-    {
-      int fn = (f == V.n_faces - 1) ? 0 : f + 1;
-      Face& F = m_faces[V.dual[f]];
-      Face& Fn = m_faces[V.dual[fn]];
-      V.perim += (F.rc-Fn.rc).len();
-    }
-  }
-  else
-  {
-    V.perim = (V.r-m_faces[V.dual[0]].rc).len();
-    for (int f = 0; f < V.n_faces-2; f++)
-    {
-      Face& F = m_faces[V.dual[f]];
-      Face& Fn = m_faces[V.dual[f+1]];
-      V.perim += (F.rc-Fn.rc).len();
-    }
-    V.perim += (m_faces[V.dual[V.n_faces-2]].rc-V.r).len();
-  }
+  vector<Vector3d> corners = this->dual_polygon(v);
+  int n = corners.size();
+  if (n < 2) return V.perim;
+  for (int k = 0; k < n; k++)
+    V.perim += (corners[(k + 1) % n] - corners[k]).len();
   
   return V.perim;
 }
@@ -702,6 +646,11 @@ bool Mesh::equiangulate()
     return true;   // We cannot equiangulate a non-triangular mesh
   //cout << "Still in equiangulate" << endl;
   this->m_has_dangling = false;
+  // Angles have to correspond to the current vertex positions. 
+  // (Edge flips update angles of the affected faces.)
+  for (int f = 0; f < m_nface; f++)
+    if (!m_faces[f].is_hole)
+      this->compute_angles(f);
   bool flips = true;
   bool no_flips = true;
   while (flips)
@@ -741,16 +690,28 @@ bool Mesh::equiangulate()
 void Mesh::fc_jacobian(int f)
 {
   Face& face = m_faces[f];
-  if (face.n_sides > 3)
-    return;
   face.drcdr.clear();
+  if (face.is_hole)
+    return;
+  if (face.n_sides > 3 || !m_circumcenter)
+  {
+    // Face centre is the geometric centre (centroid); d rc / d r_v = I/n for every vertex v
+    Matrix3d J;
+    J.M[0][0] = J.M[1][1] = J.M[2][2] = 1.0/face.n_sides;
+    face.drcdr.assign(face.n_sides, J);
+    return;
+  }
   face.drcdr.push_back(Matrix3d());
   face.drcdr.push_back(Matrix3d());
   face.drcdr.push_back(Matrix3d());
   
-  Vector3d& ri = m_vertices[face.vertices[0]].r;
-  Vector3d& rj = m_vertices[face.vertices[1]].r;
-  Vector3d& rk = m_vertices[face.vertices[2]].r;
+  // Positions are taken relative to the first vertex. Since the weights lambda_k/Lambda sum up to one,
+  // their derivatives sum up to zero and the Jacobian is invariant to this choice of origin.
+  // This is also what makes the expression valid in periodic systems.
+  const Vector3d& r0 = m_vertices[face.vertices[0]].r;
+  Vector3d ri(0.0, 0.0, 0.0);
+  Vector3d rj = this->delta(r0, m_vertices[face.vertices[1]].r);
+  Vector3d rk = this->delta(r0, m_vertices[face.vertices[2]].r);
 
   Vector3d rjk = rj - rk;
   Vector3d rki = rk - ri;
@@ -1012,7 +973,7 @@ double Mesh::circum_radius(int f)
     face.radius = 0.0;
   else
   {
-    face.radius = (m_vertices[face.vertices[0]].r-face.rc).len();
+    face.radius = this->delta(m_vertices[face.vertices[0]].r, face.rc).len();
   }
   return face.radius;
 }
@@ -1030,27 +991,49 @@ PlotArea& Mesh::plot_area(bool boundary)
   m_plot_area.circum_radius.clear();
   m_plot_area.boundary_faces.clear();
   m_plot_area.type.clear();
+  m_plot_area.vertex.clear();
+
+  // In a periodic system, a face centre is shared by cells that may be drawn on different 
+  // sides of the box. Therefore, each cell polygon gets its own copy of corners, unwrapped
+  // next to the cell centre.
+  if (m_periodic)
+  {
+    for (int v = 0; v < m_size; v++)
+    {
+      Vertex& V = m_vertices[v];
+      if (!V.attached || V.dual.size() < 3) continue;
+      vector<int> sides;
+      for (int f : V.dual)
+      {
+        sides.push_back(m_plot_area.points.size());
+        m_plot_area.points.push_back(this->face_centre(f, v));
+        m_plot_area.circum_radius.push_back(this->circum_radius(f));
+      }
+      m_plot_area.sides.push_back(sides);
+      m_plot_area.area.push_back(this->dual_area(V.id));
+      m_plot_area.perim.push_back(this->dual_perimeter(V.id));
+      m_plot_area.type.push_back(V.type);
+      m_plot_area.vertex.push_back(V.id);
+    }
+    return m_plot_area;
+  }
+
   map<int,int> bnd_vert;
   map<int,int> face_idx;
-  vector<int> added_faces;
-  map<int,vector<int> > bnd_neigh;  // collect points that belong to the boundary of the dual mesh (for AJM simulations output)
   vector<int> bnd_faces;
   int idx = 0;
   for (int v = 0; v < m_size; v++)
   {
     Vertex& V = m_vertices[v];
-    if (V.attached)
-      if (V.boundary && boundary)
-      {
-        bnd_vert[V.id] = idx++;
-        m_plot_area.points.push_back(V.r);
-        m_plot_area.circum_radius.push_back(0.0);
-        //m_plot_area.type.push_back(V.type);
-      }
+    if (V.attached && V.boundary && boundary)
+    {
+      bnd_vert[V.id] = idx++;
+      m_plot_area.points.push_back(V.r);
+      m_plot_area.circum_radius.push_back(0.0);
+    }
   }
   
   // Here we collect all faces (cells) that need to be ploted
-  idx = m_plot_area.points.size();
   for (int v = 0; v < m_size; v++)
   {
     Vertex& V = m_vertices[v];
@@ -1061,105 +1044,69 @@ PlotArea& Mesh::plot_area(bool boundary)
         Face& face = m_faces[V.dual[f]];
         if (!face.is_hole)
         {
-          if (find(added_faces.begin(),added_faces.end(),face.id) == added_faces.end())
+          if (face_idx.find(face.id) == face_idx.end())
           {
-            this->compute_circumcentre(face.id);
             m_plot_area.points.push_back(face.rc);
             m_plot_area.circum_radius.push_back(this->circum_radius(face.id));
-            added_faces.push_back(face.id);
             face_idx[face.id] = idx++;
           }
           if (V.boundary)
             if (find(bnd_faces.begin(), bnd_faces.end(), face_idx[face.id]) == bnd_faces.end()) bnd_faces.push_back(face_idx[face.id]);
         }
-     }
+      }
     }
   }
-
-  Vector3d rc(0.0,0.0,0.0);
-  for (int i = 0; i < bnd_faces.size(); i++)
-    rc += m_plot_area.points[bnd_faces[i]];
-
-  rc.scale(1.0/bnd_faces.size());
 
   vector<int> sides;
   for (int v = 0; v < m_size; v++)
   {
     Vertex& V = m_vertices[v];
-    if (V.attached)
+    if (!V.attached) continue;
+    if (!V.boundary)
     {
-      if (!V.boundary)
-      {
-        sides.clear();
-        for (int f = 0; f < V.n_faces; f++)
-          sides.push_back(face_idx[V.dual[f]]);
-        m_plot_area.sides.push_back(sides);
-        m_plot_area.area.push_back(this->dual_area(V.id));
-        m_plot_area.perim.push_back(this->dual_perimeter(V.id));
-        m_plot_area.type.push_back(V.type);
-      }
-      else
-      {
-        for (int f = 0; f < V.n_faces-2; f++)
-        {
-          if (find(bnd_neigh[face_idx[V.dual[f]]].begin(), bnd_neigh[face_idx[V.dual[f]]].end(), face_idx[V.dual[f+1]]) == bnd_neigh[face_idx[V.dual[f]]].end()) bnd_neigh[face_idx[V.dual[f]]].push_back(face_idx[V.dual[f+1]]); 
-          if (find(bnd_neigh[face_idx[V.dual[f+1]]].begin(), bnd_neigh[face_idx[V.dual[f+1]]].end(), face_idx[V.dual[f]]) == bnd_neigh[face_idx[V.dual[f+1]]].end()) bnd_neigh[face_idx[V.dual[f+1]]].push_back(face_idx[V.dual[f]]); 
-        }
-      }
-      if (V.boundary && boundary)
-      {
-        sides.clear();
-        sides.push_back(bnd_vert[V.id]);
-        for (int f = 0; f < V.n_faces-1; f++)
-          sides.push_back(face_idx[V.dual[f]]);
-        m_plot_area.sides.push_back(sides);
-        m_plot_area.area.push_back(this->dual_area(V.id));
-        m_plot_area.perim.push_back(this->dual_perimeter(V.id));
-        m_plot_area.type.push_back(V.type);
-      }
+      if (V.dual.size() < 3) continue;
+      sides.clear();
+      for (int f = 0; f < V.n_faces; f++)
+        sides.push_back(face_idx[V.dual[f]]);
+      m_plot_area.sides.push_back(sides);
+      m_plot_area.area.push_back(this->dual_area(V.id));
+      m_plot_area.perim.push_back(this->dual_perimeter(V.id));
+      m_plot_area.type.push_back(V.type);
+      m_plot_area.vertex.push_back(V.id);
+    }
+    else if (boundary)
+    {
+      sides.clear();
+      sides.push_back(bnd_vert[V.id]);
+      for (int f = 0; f < V.n_faces-1; f++)
+        sides.push_back(face_idx[V.dual[f]]);
+      m_plot_area.sides.push_back(sides);
+      m_plot_area.area.push_back(this->dual_area(V.id));
+      m_plot_area.perim.push_back(this->dual_perimeter(V.id));
+      m_plot_area.type.push_back(V.type);
+      m_plot_area.vertex.push_back(V.id);
     }
   }
 
-  // Order boundary face centres in the clockwise fashion
-  vector<vert_angle> angles;
-  for (int i = 0; i < bnd_faces.size(); i++)
+  // Order boundary face centres in the clockwise fashion (used for the AJM output)
+  if (!bnd_faces.empty())
   {
-    double dx = m_plot_area.points[bnd_faces[i]].x - rc.x;
-    double dy = m_plot_area.points[bnd_faces[i]].y - rc.y;
-    angles.push_back(make_pair(bnd_faces[i],atan2(dy,dx)));
+    Vector3d rc(0.0,0.0,0.0);
+    for (unsigned int i = 0; i < bnd_faces.size(); i++)
+      rc += m_plot_area.points[bnd_faces[i]];
+    rc.scale(1.0/bnd_faces.size());
+    vector<vert_angle> angles;
+    for (unsigned int i = 0; i < bnd_faces.size(); i++)
+    {
+      double dx = m_plot_area.points[bnd_faces[i]].x - rc.x;
+      double dy = m_plot_area.points[bnd_faces[i]].y - rc.y;
+      angles.push_back(make_pair(bnd_faces[i],atan2(dy,dx)));
+    }
+    sort(angles.begin(), angles.end(), comp);
+    for (unsigned int i = 0; i < angles.size(); i++)
+      m_plot_area.boundary_faces.push_back(angles[i].first);
+    reverse(m_plot_area.boundary_faces.begin(), m_plot_area.boundary_faces.end());
   }
-  
-  sort(angles.begin(), angles.end(), comp);
-  
-  for (int i = 0; i < angles.size(); i++)
-    m_plot_area.boundary_faces.push_back(angles[i].first);
-  
-  reverse(m_plot_area.boundary_faces.begin(), m_plot_area.boundary_faces.end());
-  
-  /*
-  map<int,vector<int> >::iterator it = bnd_neigh.begin();
-  int start = (*it).first;
-  Vector3d r1 = m_plot_area.points[start];
-  int next = ((*it).second)[0];
-  Vector3d r2 = m_plot_area.points[next];
-  Vector3d r01 = r1 - rc;
-  Vector3d r02 = r2 - rc;
-  Vector3d rcross = cross(r01,r02);
-  if (rcross.z > 0)
-    next = ((*it).second)[1];
-
-  // This is used for output in AJM format
-  m_plot_area.boundary_faces.push_back(start);
-  m_plot_area.boundary_faces.push_back(next);
-
-  while (m_plot_area.boundary_faces.size() < bnd_neigh.size())
-  {
-    next = m_plot_area.boundary_faces[m_plot_area.boundary_faces.size()-1];
-    int nnext = bnd_neigh[next][0];
-    if (find(m_plot_area.boundary_faces.begin(), m_plot_area.boundary_faces.end(), nnext) == m_plot_area.boundary_faces.end()) m_plot_area.boundary_faces.push_back(nnext);
-    else m_plot_area.boundary_faces.push_back(bnd_neigh[next][1]);
-  }
-  */
   return m_plot_area;
 }
 
@@ -1183,9 +1130,12 @@ void Mesh::compute_circumcentre(int f)
   if (face.n_sides > 3)
     return;
   
-  Vector3d& ri = m_vertices[face.vertices[0]].r;
-  Vector3d& rj = m_vertices[face.vertices[1]].r;
-  Vector3d& rk = m_vertices[face.vertices[2]].r;
+  // Work with positions relative to the first vertex. This makes the expression
+  // valid in periodic systems (the centre is unwrapped next to the first vertex).
+  const Vector3d& r0 = m_vertices[face.vertices[0]].r;
+  Vector3d ri(0.0, 0.0, 0.0);
+  Vector3d rj = this->delta(r0, m_vertices[face.vertices[1]].r);
+  Vector3d rk = this->delta(r0, m_vertices[face.vertices[2]].r);
 
   Vector3d rjk = rj - rk;
   Vector3d rki = rk - ri;
@@ -1198,8 +1148,10 @@ void Mesh::compute_circumcentre(int f)
   double lambda_3 = rij_2*(L_2 - 2*rij_2);
   
   double Lambda = lambda_1 + lambda_2 + lambda_3;
+  if (!(std::abs(Lambda) > 0.0))
+    throw runtime_error("Degenerate (collinear) triangle "+lexical_cast<string>(f)+" in the mesh. Circumcentre is not defined.");
 
-  face.rc = (lambda_1/Lambda)*ri + (lambda_2/Lambda)*rj + (lambda_3/Lambda)*rk; 
+  face.rc = r0 + (lambda_2/Lambda)*rj + (lambda_3/Lambda)*rk; 
 }
 
 /*! Computes geometric centre of a face. Coordinates are stored in 
@@ -1209,14 +1161,12 @@ void Mesh::compute_circumcentre(int f)
 void Mesh::compute_geometric_centre(int f)
 {
   Face& face = m_faces[f];
-  double xc = 0.0, yc = 0.0, zc = 0.0;
-  for (int i = 0; i < face.n_sides; i++)
-  {
-    xc += m_vertices[face.vertices[i]].r.x;
-    yc += m_vertices[face.vertices[i]].r.y;
-    zc += m_vertices[face.vertices[i]].r.z;
-  }
-  face.rc = Vector3d(xc/face.n_sides,yc/face.n_sides,zc/face.n_sides);
+  const Vector3d& r0 = m_vertices[face.vertices[0]].r;
+  Vector3d dr(0.0, 0.0, 0.0);
+  for (int i = 1; i < face.n_sides; i++)
+    dr += this->delta(r0, m_vertices[face.vertices[i]].r);
+  dr.scale(1.0/face.n_sides);
+  face.rc = r0 + dr;
 }
 
 /*! This is an auxiliary function used to remove a pair of edges.
@@ -1401,7 +1351,7 @@ bool Mesh::remove_edge_pair(int e)
   
 }
 
-/*! Compute ares of a face.
+/*! Compute area of a face (by splitting it into a fan of triangles around its first vertex).
  *  \param f face id
 */
 double Mesh::face_area(int f)
@@ -1413,9 +1363,9 @@ double Mesh::face_area(int f)
   face.area = 0.0;
   for (int i = 1; i < face.n_sides-1; i++)
   {
-    Vector3d& r1 = m_vertices[face.vertices[i]].r;
-    Vector3d& r2 = m_vertices[face.vertices[i+1]].r;
-    face.area += cross(r1-r0,r2-r0).len(); 
+    Vector3d r1 = this->delta(r0, m_vertices[face.vertices[i]].r);
+    Vector3d r2 = this->delta(r0, m_vertices[face.vertices[i+1]].r);
+    face.area += cross(r1,r2).len(); 
   }
   
   face.area *= 0.5;
@@ -1662,8 +1612,8 @@ bool Mesh::remove_edge_face(int f)
    Vertex& V0 = m_vertices[this->opposite_vertex(edge)];
    Vertex& V1 = m_vertices[E.from];
    Vertex& V2 = m_vertices[E.to];
-   Vector3d r21 = V2.r - V1.r;
-   Vector3d r01 = V0.r - V1.r; 
+   Vector3d r21 = this->delta(V1.r, V2.r);
+   Vector3d r01 = this->delta(V1.r, V0.r); 
    Vector3d rp = (dot(r21,r01)/r21.len2())*r21;
    Vector3d rn = r01 - rp;
    return Vector3d(V1.r + (r01 - 2*rn));

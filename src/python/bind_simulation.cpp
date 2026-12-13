@@ -39,7 +39,7 @@ void export_simulation(nb::module_& m)
          "nlist"_a.none() = nb::none())
     .def("add", [](IntegratorManager& im, const std::string& type, nb::handle params, nb::kwargs kw)
          { return im.add(type, to_params(params, kw)); },
-         "type"_a, "params"_a = nb::none(), "kwargs"_a,
+         "name"_a, "params"_a = nb::none(), "kwargs"_a,
          "Add an integrator, e.g. add('brownian', seed=1, mu=1.0, v0=0.5, group='active'). Returns its name.")
     .def("remove", &IntegratorManager::remove, "type"_a, "group"_a = "all")
     .def("set_dt", &IntegratorManager::set_dt, "dt"_a, "Set the integration time step (before adding integrators).")
@@ -57,7 +57,7 @@ void export_simulation(nb::module_& m)
          "system"_a, "nlist"_a.none() = nb::none())
     .def("add", [](PopulationManager& pm, const std::string& type, nb::handle params, nb::kwargs kw)
          { return pm.add(type, to_params(params, kw)); },
-         "type"_a, "params"_a = nb::none(), "kwargs"_a)
+         "name"_a, "params"_a = nb::none(), "kwargs"_a)
     .def("remove", &PopulationManager::remove, "type"_a, "group"_a = "all")
     .def_prop_ro("names", &PopulationManager::names)
     .def_prop_rw("nlist", &PopulationManager::get_nlist, &PopulationManager::set_nlist, nb::for_setter(nb::arg("nlist").none()));

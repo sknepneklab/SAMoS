@@ -189,7 +189,7 @@ struct Vertex
   vector<int> edges;           //!< Contains indices of all edges that originate at this vertex
   vector<int> faces;           //!< Contains indices of faces this vertex belongs to
   vector<int> dual;            //!< Centres of all faces surrounding it, ordered counterclockwise
-  vector<int> dual_neighbour_map;  //!< Contains indices of vertices that correspond to a given dual (for tissue simulations)
+  vector<int> dual_neighbour_map;  //!< dual_neighbour_map[k] is the neighbour across the junction (dual edge) connecting dual[k-1] and dual[k] (-1 if the junction is not shared with another cell)
   
     
 };

@@ -39,11 +39,6 @@ NB_MODULE(_samos, m)
   m.def("available", []() { return registry().available(); },
         "All registered object types (constraints, potentials, aligners, integrators, populations), keyed by category.");
 
-#ifdef HAS_VTK
-  m.attr("has_vtk") = true;
-#else
-  m.attr("has_vtk") = false;
-#endif
 #ifdef HAS_CGAL
   m.attr("has_cgal") = true;
 #else

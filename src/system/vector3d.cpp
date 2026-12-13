@@ -48,13 +48,12 @@ double dot(const Vector3d& v1, const Vector3d& v2)
 //! \param a first vector
 //! \param b second vector
 //! \param N normal vector
-double angle(Vector3d& a, Vector3d& b, const Vector3d& N)
+double angle(const Vector3d& a, const Vector3d& b, const Vector3d& N)
 {
-  double a_dot_b = dot(a.unit(),b.unit());
-  if (a_dot_b > 1.0) a_dot_b = 1.0;
-  else if (a_dot_b < -1.0) a_dot_b = -1.0;
-  double phi = std::acos(a_dot_b);
-  double sign = dot(cross(a,b),N);
+  // atan2 is accurate for all angles (acos loses precision close to 0 and pi)
+  Vector3d axb = cross(a,b);
+  double phi = std::atan2(axb.len(), dot(a,b));
+  double sign = dot(axb,N);
   if (sign >= 0) 
     return phi;
   else

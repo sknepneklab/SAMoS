@@ -24,7 +24,6 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS Debug Release MinSizeRel RelWithDebInfo)
 endif()
 
-option(SAMOS_USE_VTK "Enable VTP output (requires VTK)" ON)
 option(SAMOS_USE_CGAL "Enable Delaunay triangulation for cell/tissue models (requires CGAL)" ON)
 option(SAMOS_NATIVE_ARCH "Compile with -march=native (not portable)" OFF)
 option(ENABLE_DOXYGEN "Build the Doxygen documentation" OFF)
@@ -51,21 +50,13 @@ find_package(nanobind CONFIG REQUIRED)
 find_package(GSL REQUIRED)
 find_package(ZLIB REQUIRED)
 
-if(SAMOS_USE_VTK)
-  find_package(VTK QUIET COMPONENTS CommonCore CommonDataModel IOXML)
-  if(VTK_FOUND)
-    message(STATUS "VTK ${VTK_VERSION} found: VTP output enabled.")
-  else()
-    message(STATUS "VTK not found: VTP output disabled.")
-  endif()
-endif()
-
 if(SAMOS_USE_CGAL)
-  find_package(CGAL QUIET)
+  # CGAL >= 6 is header-only. Point CMake to it with -DCGAL_DIR=<path to CGAL>/lib/cmake/CGAL if needed.
+  find_package(CGAL 6.0 CONFIG QUIET)
   if(CGAL_FOUND)
-    message(STATUS "CGAL ${CGAL_VERSION} found: triangulation support enabled.")
+    message(STATUS "CGAL ${CGAL_VERSION} found: triangulation (tissue) support enabled.")
   else()
-    message(STATUS "CGAL not found: triangulation support disabled.")
+    message(WARNING "CGAL >= 6.0 not found: triangulation (tissue) support disabled. Set CGAL_DIR to enable it.")
   endif()
 endif()
 
@@ -86,9 +77,21 @@ foreach(dir ${SAMOS_SOURCE_DIRS})
   list(APPEND SAMOS_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/src/${dir})
 endforeach()
 
+if(NOT CGAL_FOUND)
+  list(FILTER SAMOS_SOURCES EXCLUDE REGEX "periodic_delaunay\\.cpp$")
+endif()
+
 # All of SAMoS as a static library, so C++ tests or other front ends can link to it
 add_library(samos_core STATIC ${SAMOS_SOURCES})
 target_include_directories(samos_core PUBLIC ${SAMOS_INCLUDE_DIRS})
+if(CGAL_FOUND)
+  # CGAL has to come first: other dependencies (e.g., from a conda environment) may add an 
+  # include directory that contains an older CGAL version.
+  target_compile_definitions(samos_core PUBLIC HAS_CGAL
+    # CGAL uses Boost headers; Boost < 1.81 still uses std::unary_function, removed in C++17
+    BOOST_NO_CXX98_FUNCTION_BASE _LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION)
+  target_link_libraries(samos_core PUBLIC CGAL::CGAL)
+endif()
 target_link_libraries(samos_core PUBLIC GSL::gsl GSL::gslcblas ZLIB::ZLIB)
 target_compile_options(samos_core PUBLIC
   $<$<CONFIG:Release>:-O3 -funroll-loops -ffast-math>
@@ -96,24 +99,11 @@ target_compile_options(samos_core PUBLIC
 if(SAMOS_NATIVE_ARCH)
   target_compile_options(samos_core PUBLIC -march=native)
 endif()
-if(VTK_FOUND)
-  target_compile_definitions(samos_core PUBLIC HAS_VTK)
-  target_link_libraries(samos_core PUBLIC ${VTK_LIBRARIES})
-endif()
-if(CGAL_FOUND)
-  # CGAL pulls in Boost headers; old Boost versions still use std::unary_function (removed in C++17)
-  target_compile_definitions(samos_core PUBLIC HAS_CGAL BOOST_NO_CXX98_FUNCTION_BASE _LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION)
-  target_link_libraries(samos_core PUBLIC CGAL::CGAL)
-endif()
 
 # Python extension samos._samos
 file(GLOB SAMOS_BINDING_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/python/*.cpp)
 nanobind_add_module(_samos NB_STATIC ${SAMOS_BINDING_SOURCES})
 target_link_libraries(_samos PRIVATE samos_core)
-
-if(VTK_FOUND)
-  vtk_module_autoinit(TARGETS _samos MODULES ${VTK_LIBRARIES})
-endif()
 
 # ---------------------------------------------------------------------------
 # Install (used by scikit-build-core when building the wheel)
@@ -123,7 +113,7 @@ if(DEFINED SKBUILD_PLATLIB_DIR)
 else()
   set(SAMOS_PY_INSTALL_DIR samos)
 endif()
-# Keep the paths to external shared libraries (VTK, GSL, ...) in the installed module
+# Keep the paths to external shared libraries (GSL, zlib) in the installed module
 set_target_properties(_samos PROPERTIES INSTALL_RPATH_USE_LINK_PATH ON)
 install(TARGETS _samos LIBRARY DESTINATION ${SAMOS_PY_INSTALL_DIR})
 

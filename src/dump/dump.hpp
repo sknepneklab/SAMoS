@@ -44,25 +44,18 @@ namespace bo = samos;
 #include <list>
 #include <utility>
 #include <regex>
+#include <tuple>
+#include <cstdint>
+#include <cmath>
+#include <memory>
 
 // Handles data compression (requires zlib)
 
 // Handles JSON output for AJM
 
-// Handle VTP output
-#ifdef HAS_VTK
-#include <vtkVersion.h>
-#include <vtkCellArray.h>
-#include <vtkCellData.h>
-#include <vtkPoints.h>
-#include <vtkPointData.h>
-#include <vtkPolygon.h>
-#include <vtkLine.h>
-#include <vtkXMLPolyDataWriter.h>
-#include <vtkPolyData.h>
-#include <vtkSmartPointer.h>
-#include <vtkDoubleArray.h>
-#endif
+// Handle VTP output (native ASCII writer, no dependence on the VTK library)
+#include "vtp_writer.hpp"
+#include "pvd_writer.hpp"
 
 
 #include "system.hpp"
@@ -124,6 +117,7 @@ private:
   bool m_include_mesh;          //!< If true, output mesh  
   string m_group;               //!< Dump this group
   string m_directory;           //!< Directory in which to redirect output
+  shared_ptr<samos::PvdWriter> m_pvd;  //!< ParaView collection of all VTP snapshots (VTP output only)
   
   // Auxiliary data structures
   map<string, string> m_type_ext;  //!< Hold extension for a given data type
@@ -160,10 +154,12 @@ private:
   void dump_boundary();
   //! Dump AJM (dump dual lattice that can be used as input for tissue simulation with Active Junction Model)
   void dump_ajm(int);
-#ifdef HAS_VTK
-  //! Dump VTK files
+  //! Dump VTP (VTK XML PolyData) files
   void dump_vtp(int);
-#endif
+  //! Fill a VTP data set with particles (and optionally bonds and the mesh)
+  void vtp_particles(samos::VtpWriter&);
+  //! Fill a VTP data set with cells (polygons of the dual mesh) of a tissue
+  void vtp_cells(samos::VtpWriter&);
   
 };
 

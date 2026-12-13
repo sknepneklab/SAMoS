@@ -152,7 +152,14 @@ void NeighbourList::build()
 void NeighbourList::build_mesh()
 {
 #ifdef HAS_CGAL
-  if (m_triangulation)
+  if (m_triangulation && m_system->get_periodic())
+  {
+    m_contact_list.assign(m_system->size(), vector<int>());
+    this->build_periodic_triangulation();
+    this->build_faces(true);
+    this->check_periodic_mesh();
+  }
+  else if (m_triangulation)
   {
     if (!m_system->has_boundary_neighbours())
     {
@@ -513,6 +520,81 @@ bool NeighbourList::build_triangulation()
   return true;
 }
 #endif
+
+#ifdef HAS_CGAL
+/*! Build the Delaunay triangulation of all tissue particles in a periodic box.
+ *  The triangulation is planar, i.e., all tissue particles have to have z = 0. 
+ *  Periodic tissues have no boundary, so no particle can be flagged as a boundary particle.
+*/
+void NeighbourList::build_periodic_triangulation()
+{
+  BoxPtr box = m_system->get_box();
+  int N = m_system->size();
+  vector<double> x, y;
+  vector<int> tissue_id;
+  for (int i = 0; i < N; i++)
+  {
+    Particle& pi = m_system->get_particle(i);
+    if (!pi.in_tissue) continue;
+    if (pi.z != 0.0)
+    {
+      m_msg->msg(Messenger::ERROR,"Delaunay triangulation is only supported in plane. All z components of tissue particles must be set to zero.");
+      throw runtime_error("Unable to build Delaunay triangulation for non-planar systems.");
+    }
+    if (pi.boundary)
+    {
+      m_msg->msg(Messenger::ERROR,"Periodic tissues have no boundary. Particle "+lexical_cast<string>(i)+" is flagged as a boundary particle.");
+      throw runtime_error("Boundary particles are not allowed in periodic tissue simulations.");
+    }
+    x.push_back(pi.x);
+    y.push_back(pi.y);
+    tissue_id.push_back(i);
+  }
+  vector<pair<int,int> > edges;
+  try
+  {
+    edges = samos::periodic_delaunay_edges(x, y, box->xlo, box->xhi, box->ylo, box->yhi, samos::periodic_delaunay_method(m_periodic_method));
+  }
+  catch (runtime_error& e)
+  {
+    m_msg->msg(Messenger::ERROR,e.what());
+    throw;
+  }
+  for (const pair<int,int>& e : edges)
+  {
+    int i = tissue_id[e.first], j = tissue_id[e.second];
+    m_contact_list[i].push_back(j);
+    m_contact_list[j].push_back(i);
+  }
+}
+#endif
+
+/*! Verify that the mesh built for a periodic tissue is a triangulation of the torus:
+ *  no holes, only triangular faces, and Euler characteristic V - E + F = 0.
+*/
+void NeighbourList::check_periodic_mesh()
+{
+  Mesh& mesh = m_system->get_mesh();
+  int nv = 0;
+  for (Vertex& V : mesh.get_vertices())
+    if (V.n_edges > 0) nv++;
+  int ne = mesh.nedges()/2;    // edges are stored as pairs of half-edges
+  int nf = 0;
+  for (Face& F : mesh.get_faces())
+  {
+    if (F.is_hole || F.n_sides != 3)
+    {
+      m_msg->msg(Messenger::ERROR,"Periodic tissue mesh contains a non-triangular face or a hole.");
+      throw runtime_error("Invalid periodic tissue mesh: non-triangular face.");
+    }
+    nf++;
+  }
+  if (nv - ne + nf != 0)
+  {
+    m_msg->msg(Messenger::ERROR,"Periodic tissue mesh is not a triangulation of the torus (V - E + F = "+lexical_cast<string>(nv - ne + nf)+").");
+    throw runtime_error("Invalid periodic tissue mesh: wrong Euler characteristic.");
+  }
+}
 
 //! Remove all edges that have two or less contacts
 void NeighbourList::remove_dangling()

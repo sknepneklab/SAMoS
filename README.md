@@ -54,10 +54,10 @@ The examples in `configurations/` and `doc/tutorial/examples/` are Python script
 * CMake 3.18 or newer
 * GNU Scientific Library (GSL)
 * zlib
-* VTK 9 (optional; needed for VTP output)
-* CGAL 5 (optional; needed for tissue/cell simulations)
+* CGAL 6 (optional, header-only; needed for tissue/cell simulations)
 
 Boost is no longer used by SAMoS itself. Note that CGAL still uses some Boost headers internally.
+VTP output for ParaView is written by SAMoS directly and does not need the VTK library.
 
 ## 3. Building and installing
 
@@ -65,16 +65,16 @@ The package is built with scikit-build-core:
 
     pip install .
 
-If VTK is not found automatically, point CMake to it, e.g.
+If CGAL is not found automatically, point CMake to it, e.g.
 
-    CMAKE_ARGS="-DVTK_DIR=$HOME/Library/VTK/9.2/lib/cmake/vtk-9.2" pip install .
+    CMAKE_ARGS="-DCGAL_DIR=$HOME/Library/CGAL/CGAL-6.2.1/lib/cmake/CGAL" pip install .
 
-CMake options: `SAMOS_USE_VTK`, `SAMOS_USE_CGAL` (both ON by default), `SAMOS_NATIVE_ARCH`
+CMake options: `SAMOS_USE_CGAL` (ON by default), `SAMOS_NATIVE_ARCH`
 (build with `-march=native`), `ENABLE_DOXYGEN`.
 
 For development, an in-tree build that copies the compiled module into `python/samos`:
 
-    cmake -S . -B build-dev -DSAMOS_COPY_TO_SOURCE=ON -DVTK_DIR=...
+    cmake -S . -B build-dev -DSAMOS_COPY_TO_SOURCE=ON -DCGAL_DIR=...
     cmake --build build-dev -j 8
     PYTHONPATH=python python -m pytest tests
 
@@ -95,7 +95,50 @@ The legacy `.conf` reader is provided for converting old work; new simulations s
 A detailed tutorial can be found in `doc/tutorial/tutorial.html`. The tutorial text still shows
 the old `.conf` syntax. The matching Python scripts are in `doc/tutorial/examples`.
 
-## 6. SOURCE DIRECTORY STRUCTURE
+## 6. Tissues: the Active Vertex Model
+
+The `vertex_particle` ("vp") pair potential implements the Active Vertex Model (AVM) of
+D. L. Barton, S. Henkes, C. J. Weijer and R. Sknepnek, PLoS Comput. Biol. 13, e1005569 (2017).
+Particles are cell centres; cells are the dual polygons (Voronoi cells) of their Delaunay
+triangulation, which is kept Delaunay at every step by edge flips (T1 transitions). The energy is
+
+    E = sum_i [ K_i/2 (A_i - A0_i)^2 + Gamma_i/2 P_i^2 ] + sum_junctions lambda_ij l_ij
+
+    nlist = samos.NeighbourList(sys, rcut=2.4, pad=0.5, triangulation=True)
+    pot.add_pair('vp', nlist, K=1.0, gamma=1.0, params={'lambda': -3.9*np.sqrt(np.pi)}, compute_stress=True)
+    pot.set_pair_type_params('vp', type=2, K=2.0, gamma=0.5, params={'lambda': -4.0})      # per cell type
+    pot.set_pair_params('vp', type_1=1, type_2=2, params={'lambda': -2.0})                 # heterotypic junctions
+
+Tissues can have an open boundary (see `configurations/cells_fixed`) or be periodic. In a periodic
+box (`System(..., periodic=True)`) all tissue particles must have `boundary 0`. The periodic
+Delaunay triangulation is built with CGAL's periodic triangulation for square boxes and from
+periodic images for rectangular boxes (`NeighbourList` option `periodic_triangulation='auto'`,
+`'cgal'` or `'images'`). Cell polygons are built from circumcentres of the triangles (Voronoi
+tessellation); `centroid=True` uses triangle centroids instead.
+
+Options of the `vp` potential: `K`, `gamma`, `lambda` (also per type and per pair of types),
+`compute_stress` (cell stress, `Particle.stress`), `include_boundary` (include the energy of
+boundary cells of open tissues), `phase_in` and `mesh_update_steps`. The mesh is available
+in Python as `System.mesh` (cell areas, perimeters, neighbours, cell polygons and triangles).
+
+`configurations/avm_periodic` is a complete example: `avm_periodic.py` runs an active tissue and
+`scan_p0.py` scans the preferred shape index p0 across the solid-fluid transition at p0* ~ 3.81.
+
+### VTP output
+
+`Dump(sys, name, nlist, type='vtp', freq=...)` writes ASCII VTK PolyData files (`name_<step>.vtp`)
+and a ParaView collection `name.pvd` with the simulation time of each snapshot. SAMoS writes
+these files itself; the VTK library is not needed. Open the `.pvd` file in ParaView.
+
+* Default: particles as points with their data (Id, Type, Velocity, Force, Director, Stress, ...).
+  `include_bonds=True` adds bonds and `include_mesh=True` adds the tissue mesh (edges and
+  triangles); cell data `Kind` is 1 for bonds, 2 for mesh edges and 3 for triangles.
+  In periodic systems, elements that cross the box boundary are drawn using periodic images of
+  their particles (points with `Image` = 1).
+* `dual=True`: cells as polygons with Id, Type, Area, Perimeter, ShapeIndex, NativeArea, Centre,
+  Velocity, Force, Director and Stress. `dual_boundary=True` also includes boundary cells.
+
+## 7. SOURCE DIRECTORY STRUCTURE
 
 ```
 samos 
@@ -128,7 +171,7 @@ samos
       /utils         - Utility code (random numbers, standard-library replacements for former Boost dependencies)
 ```
 
-## 7. CREDITS
+## 8. CREDITS
 
 ### Lead developer:
 

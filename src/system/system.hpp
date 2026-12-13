@@ -162,6 +162,7 @@ public:
     else
       m_msg->msg(Messenger::INFO,"Periodic flag for the system is set to false.");
     m_periodic = periodic; 
+    m_mesh.set_box(m_box, m_periodic);
   }
    
   //! Get particle group

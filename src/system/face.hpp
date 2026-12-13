@@ -137,7 +137,7 @@ struct Face
   //! \param v id of the vertex
   Matrix3d& get_jacobian(int v)
   {
-    assert(n_sides == 3);
+    assert(drcdr.size() == vertices.size());
     for (unsigned int i = 0; i < vertices.size(); i++)
       if (vertices[i] == v) return drcdr[i];
     throw runtime_error("Error in Jacobian. Vertex "+lexical_cast<string>(v)+" does not belong to face "+lexical_cast<string>(id)+".");
