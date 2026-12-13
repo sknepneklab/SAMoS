@@ -64,6 +64,12 @@ public:
   //! \param sys Reference to the System object
   //! \param msg Reference to the system wide messenger
   Potential(SystemPtr sys, const MessengerPtr msg) : m_system(sys), m_msg(msg), m_need_nlist(false) { }
+
+  //! \return the System this object acts on
+  SystemPtr get_system() const { return m_system; }
+  //! \return the messenger used by this object
+  MessengerPtr get_messenger() const { return m_msg; }
+
   
   //! Destructor
   ~Potential()
@@ -118,6 +124,8 @@ public:
   //! \param params maps with new potential parameters
   void add_pair_potential_parameters(const string& name, pairs_type& params)
   {
+    if (m_pair_interactions.find(name) == m_pair_interactions.end())
+      throw runtime_error("No pair potential named " + name + " has been added.");
     m_pair_interactions[name]->set_pair_parameters(params);
   }
   
@@ -126,6 +134,8 @@ public:
   //! \param params maps with new type parameters
   void add_pair_type_parameters(const string& name, pairs_type& params)
   {
+    if (m_pair_interactions.find(name) == m_pair_interactions.end())
+      throw runtime_error("No pair potential named " + name + " has been added.");
     m_pair_interactions[name]->set_type_parameters(params);
   }
   
@@ -134,6 +144,8 @@ public:
   //! \param params maps with new potential parameters
   void add_external_potential_parameters(const string& name, pairs_type& params)
   {
+    if (m_external_potentials.find(name) == m_external_potentials.end())
+      throw runtime_error("No external potential named " + name + " has been added.");
     m_external_potentials[name]->set_parameters(params);
   }
   
@@ -142,6 +154,8 @@ public:
   //! \param params maps with new potential parameters
   void add_bond_potential_parameters(const string& name, pairs_type& params)
   {
+    if (m_bond.find(name) == m_bond.end())
+      throw runtime_error("No bond potential named " + name + " has been added.");
     m_bond[name]->set_bond_parameters(params);
   }
   
@@ -150,6 +164,8 @@ public:
   //! \param params maps with new potential parameters
   void add_angle_potential_parameters(const string& name, pairs_type& params)
   {
+    if (m_angle.find(name) == m_angle.end())
+      throw runtime_error("No angle potential named " + name + " has been added.");
     m_angle[name]->set_angle_parameters(params);
   }
   

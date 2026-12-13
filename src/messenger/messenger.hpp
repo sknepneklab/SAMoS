@@ -30,6 +30,10 @@
 #ifndef __MESSENGER_HPP__
 #define __MESSENGER_HPP__
 
+
+#include "string_utils.hpp"
+#include "property_tree.hpp"
+namespace pt = samos::pt;
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -40,12 +44,6 @@
 #include <iomanip>
 #include <ctime>
 
-#include <boost/algorithm/string.hpp>
-//#include <boost/date_time/posix_time/posix_time.hpp>
-#include <boost/property_tree/ptree.hpp>
-#include <boost/property_tree/json_parser.hpp>
-#include <boost/property_tree/xml_parser.hpp>
-#include <boost/property_tree/info_parser.hpp>
 
 using std::ostream;
 using std::cout;
@@ -56,11 +54,7 @@ using std::endl;
 using std::ios_base;
 using std::shared_ptr;
 
-using boost::to_lower_copy;
-//using namespace boost::posix_time;
-//using namespace boost::gregorian;
 
-namespace pt = boost::property_tree;
 
 /*! Messenger class handles all sort of messages that can either be sent to 
  *  the terminal or to a file.

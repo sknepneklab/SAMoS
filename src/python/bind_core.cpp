@@ -1,0 +1,212 @@
+/* ***************************************************************************
+ *
+ *  Copyright (C) 2013-2026 University of Dundee
+ *  All rights reserved.
+ *
+ *  This file is part of SAMoS (Soft Active Matter on Surfaces) program.
+ *
+ *  SAMoS is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  SAMoS is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ * ****************************************************************************/
+
+/*!
+ * \file bind_core.cpp
+ * \brief Python bindings for Messenger, Box, Particle, System and NeighbourList.
+ */
+
+#include "bind_common.hpp"
+
+namespace
+{
+
+using Vec3Array = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
+using InVec3Array = nb::ndarray<const double, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
+
+template <typename Getter>
+Vec3Array get_vec3(System& sys, Getter get)
+{
+  size_t n = static_cast<size_t>(sys.size());
+  double* data = new double[3 * n];
+  for (size_t i = 0; i < n; i++)
+    get(sys.get_particle(static_cast<int>(i)), data + 3 * i);
+  nb::capsule owner(data, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+  return Vec3Array(data, {n, 3}, owner);
+}
+
+template <typename Setter>
+void set_vec3(System& sys, InVec3Array a, Setter set)
+{
+  size_t n = static_cast<size_t>(sys.size());
+  if (a.shape(0) != n || a.shape(1) != 3)
+    throw std::invalid_argument("Expected an array of shape (" + std::to_string(n) + ", 3).");
+  for (size_t i = 0; i < n; i++)
+    set(sys.get_particle(static_cast<int>(i)), a.data() + 3 * i);
+}
+
+template <typename T, typename Getter>
+nb::ndarray<nb::numpy, T, nb::ndim<1>> get_scalar(System& sys, Getter get)
+{
+  size_t n = static_cast<size_t>(sys.size());
+  T* data = new T[n];
+  for (size_t i = 0; i < n; i++)
+    data[i] = get(sys.get_particle(static_cast<int>(i)));
+  nb::capsule owner(data, [](void* p) noexcept { delete[] static_cast<T*>(p); });
+  return nb::ndarray<nb::numpy, T, nb::ndim<1>>(data, {n}, owner);
+}
+
+} // namespace
+
+void export_core(nb::module_& m)
+{
+  // ------------------------------------------------------------------ Messenger
+  nb::class_<Messenger> messenger(m, "Messenger",
+    "Collects log messages (and optionally the simulation configuration).");
+  nb::enum_<Messenger::MSG_TYPE>(messenger, "Level")
+    .value("INFO", Messenger::INFO)
+    .value("WARNING", Messenger::WARNING)
+    .value("ERROR", Messenger::ERROR);
+  messenger
+    .def(nb::new_([](const std::string& name) { return std::make_shared<Messenger>(name); }),
+         "file"_a = "messages.msg", "Send messages to `file` (\"terminal\" prints them).")
+    .def("add_config_file", &Messenger::add_config_file, "name"_a, "type"_a = "json",
+         "Record the simulation set-up in `name.<type>` (json, xml or info) when the messenger is destroyed.")
+    .def("write_config", &Messenger::write_config, "key"_a, "value"_a)
+    .def("msg", [](Messenger& self, const std::string& text, Messenger::MSG_TYPE level) { self.msg(level, text); },
+         "text"_a, "level"_a = Messenger::INFO);
+
+  // ------------------------------------------------------------------------ Box
+  nb::class_<Box>(m, "Box", "Simulation box centred at the origin.")
+    .def(nb::new_([](double lx, double ly, double lz) { return std::make_shared<Box>(lx, ly, lz); }),
+         "lx"_a = DEFAULT_LX, "ly"_a = DEFAULT_LY, "lz"_a = DEFAULT_LZ)
+    .def_ro("lx", &Box::Lx).def_ro("ly", &Box::Ly).def_ro("lz", &Box::Lz)
+    .def_ro("xlo", &Box::xlo).def_ro("xhi", &Box::xhi)
+    .def_ro("ylo", &Box::ylo).def_ro("yhi", &Box::yhi)
+    .def_ro("zlo", &Box::zlo).def_ro("zhi", &Box::zhi)
+    .def("__repr__", [](const Box& b) { return "Box(" + lexical_cast<std::string>(b.Lx) + ", " + lexical_cast<std::string>(b.Ly) + ", " + lexical_cast<std::string>(b.Lz) + ")"; });
+
+  // ------------------------------------------------------------------- Particle
+  nb::class_<Particle>(m, "Particle")
+    .def_prop_ro("id", &Particle::get_id)
+    .def_prop_ro("type", &Particle::get_type)
+    .def_prop_ro("radius", &Particle::get_radius)
+    .def_prop_ro("length", &Particle::get_length)
+    .def_prop_ro("parent", &Particle::get_parent)
+    .def_rw("x", &Particle::x).def_rw("y", &Particle::y).def_rw("z", &Particle::z)
+    .def_rw("vx", &Particle::vx).def_rw("vy", &Particle::vy).def_rw("vz", &Particle::vz)
+    .def_rw("fx", &Particle::fx).def_rw("fy", &Particle::fy).def_rw("fz", &Particle::fz)
+    .def_rw("nx", &Particle::nx).def_rw("ny", &Particle::ny).def_rw("nz", &Particle::nz)
+    .def_rw("Nx", &Particle::Nx).def_rw("Ny", &Particle::Ny).def_rw("Nz", &Particle::Nz)
+    .def_rw("omega", &Particle::omega)
+    .def_rw("age", &Particle::age)
+    .def_rw("A0", &Particle::A0)
+    .def_rw("mass", &Particle::mass)
+    .def_rw("molecule", &Particle::molecule)
+    .def_rw("boundary", &Particle::boundary)
+    .def_rw("in_tissue", &Particle::in_tissue)
+    .def_ro("groups", &Particle::groups)
+    .def_ro("bonds", &Particle::bonds)
+    .def_ro("angles", &Particle::angles)
+    .def("__repr__", [](const Particle& p)
+         {
+           return "Particle(id=" + lexical_cast<std::string>(p.get_id()) + ", type=" + lexical_cast<std::string>(p.get_type()) +
+                  ", r=(" + lexical_cast<std::string>(p.x) + ", " + lexical_cast<std::string>(p.y) + ", " + lexical_cast<std::string>(p.z) + "))";
+         });
+
+  // --------------------------------------------------------------------- System
+  nb::class_<System>(m, "System", "Particles, bonds, angles, groups and the simulation box.")
+    .def(nb::new_([](const std::string& file, BoxPtr box, MessengerPtr msg, bool periodic)
+         {
+           if (!msg) msg = std::make_shared<Messenger>("messages.msg");
+           if (!box) throw std::invalid_argument("A Box is required.");
+           auto sys = std::make_shared<System>(file, msg, box);
+           sys->set_periodic(periodic);
+           msg->msg(Messenger::INFO, "Finished reading system coordinates from " + file + ".");
+           return sys;
+         }),
+         "input"_a, "box"_a, "messenger"_a.none() = nb::none(), "periodic"_a = false,
+         "Read particles from `input`. Messages go to `messenger` (default: a new Messenger('messages.msg')).")
+    .def("read_bonds", &System::read_bonds, "file"_a)
+    .def("read_angles", &System::read_angles, "file"_a)
+    .def("read_cell_boundary", &System::read_boundary_neighbours, "file"_a,
+         "Read the boundary connectivity used by cell (tissue) models.")
+    .def("add_group", [](System& s, const std::string& name, nb::handle params, nb::kwargs kw)
+         {
+           if (name == "boundary" || name == "tissue")
+             throw std::invalid_argument("Groups \"tissue\" and \"boundary\" are reserved and cannot be used.");
+           pairs_type p = to_params(params, kw);
+           s.make_group(name, p);
+           s.get_messenger()->msg(Messenger::INFO, "Adding group " + name + ".");
+         },
+         "name"_a, "params"_a = nb::none(), "kwargs"_a,
+         "Define a particle group, e.g. add_group('active', type=1).")
+    .def("zero_momentum", &System::zero_cm_momentum, "group"_a = "all")
+    .def("set_ntypes", [](System& s, int n) { s.get_messenger()->write_config("ntypes", lexical_cast<std::string>(n)); }, "ntypes"_a,
+         "Record the number of particle types in the configuration file.")
+    .def("__len__", &System::size)
+    .def("__getitem__", [](System& s, int i) -> Particle&
+         {
+           if (i < 0) i += s.size();
+           if (i < 0 || i >= s.size()) throw nb::index_error();
+           return s.get_particle(i);
+         }, nb::rv_policy::reference_internal)
+    .def("get_particle", [](System& s, int i) -> Particle& { return s.get_particle(i); }, nb::rv_policy::reference_internal)
+    .def_prop_ro("size", &System::size)
+    .def_prop_ro("num_bonds", &System::num_bonds)
+    .def_prop_ro("num_angles", &System::num_angles)
+    .def_prop_ro("ntypes", &System::get_ntypes)
+    .def_prop_ro("box", &System::get_box)
+    .def_prop_ro("messenger", &System::get_messenger)
+    .def_prop_rw("periodic", &System::get_periodic, &System::set_periodic)
+    .def_prop_ro("dt", &System::get_integrator_step)
+    .def_prop_ro("step", &System::get_step)
+    .def("has_group", &System::group_ok, "name"_a)
+    .def("compute_area", &System::compute_area)
+    // bulk particle data as numpy arrays (copies; assign to write back)
+    .def_prop_rw("positions",
+         [](System& s) { return get_vec3(s, [](Particle& p, double* d) { d[0] = p.x; d[1] = p.y; d[2] = p.z; }); },
+         [](System& s, InVec3Array a) { set_vec3(s, a, [](Particle& p, const double* d) { p.x = d[0]; p.y = d[1]; p.z = d[2]; }); },
+         nb::for_getter(nb::rv_policy::move))
+    .def_prop_rw("velocities",
+         [](System& s) { return get_vec3(s, [](Particle& p, double* d) { d[0] = p.vx; d[1] = p.vy; d[2] = p.vz; }); },
+         [](System& s, InVec3Array a) { set_vec3(s, a, [](Particle& p, const double* d) { p.vx = d[0]; p.vy = d[1]; p.vz = d[2]; }); },
+         nb::for_getter(nb::rv_policy::move))
+    .def_prop_rw("directors",
+         [](System& s) { return get_vec3(s, [](Particle& p, double* d) { d[0] = p.nx; d[1] = p.ny; d[2] = p.nz; }); },
+         [](System& s, InVec3Array a) { set_vec3(s, a, [](Particle& p, const double* d) { p.nx = d[0]; p.ny = d[1]; p.nz = d[2]; }); },
+         nb::for_getter(nb::rv_policy::move))
+    .def_prop_ro("forces", [](System& s) { return get_vec3(s, [](Particle& p, double* d) { d[0] = p.fx; d[1] = p.fy; d[2] = p.fz; }); },
+                 nb::rv_policy::move)
+    .def_prop_ro("ids", [](System& s) { return get_scalar<int>(s, [](Particle& p) { return p.get_id(); }); }, nb::rv_policy::move)
+    .def_prop_ro("types", [](System& s) { return get_scalar<int>(s, [](Particle& p) { return p.get_type(); }); }, nb::rv_policy::move)
+    .def_prop_ro("radii", [](System& s) { return get_scalar<double>(s, [](Particle& p) { return p.get_radius(); }); }, nb::rv_policy::move);
+  // -------------------------------------------------------------- NeighbourList
+  nb::class_<NeighbourList>(m, "NeighbourList", "Global neighbour list shared by pair potentials and aligners.")
+    .def(nb::new_([](SystemPtr sys, nb::handle params, nb::kwargs kw)
+         {
+           pairs_type p = to_params(params, kw);
+           double rcut = DEFAULT_CUTOFF, pad = DEFAULT_PADDING;
+           if (p.find("rcut") != p.end()) rcut = lexical_cast<double>(p["rcut"]);
+           if (p.find("pad") != p.end()) pad = lexical_cast<double>(p["pad"]);
+           auto nl = std::make_shared<NeighbourList>(sys, sys->get_messenger(), rcut, pad, p);
+           sys->get_messenger()->msg(Messenger::INFO, "Created neighbour list with cutoff " + lexical_cast<std::string>(rcut) +
+                                                     " and padding distance " + lexical_cast<std::string>(pad) + ".");
+           return nl;
+         }),
+         "system"_a, "params"_a = nb::none(), "kwargs"_a,
+         "NeighbourList(system, rcut=3.0, pad=0.5, **options). Options such as build_faces=True or "
+         "triangulation=True are passed as keywords.")
+    .def("build", &NeighbourList::build)
+    .def("rescale_cutoff", &NeighbourList::rescale_cutoff, "scale"_a)
+    .def_prop_ro("cutoff", &NeighbourList::get_cutoff);
+}

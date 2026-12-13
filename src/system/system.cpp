@@ -37,12 +37,7 @@
 //! Splits a string at one of the characters " ", "\t", or ","
 //! \param str string to split
 //! \return vector of split parts
-static vector<string> split_line(const string& str)
-{
-  vector<string> split_string;
-  split_regex(split_string, str, regex("\\s+|,|\\t"));
-  return split_string;  
-}
+using samos::split_line;
 
 
 /*! System constructor
@@ -101,7 +96,7 @@ System::System(const string& input_filename, MessengerPtr msg, BoxPtr box) : m_m
   catch (exception& e)
   {
     msg->msg(Messenger::ERROR,"Problem opening file "+input_filename);
-    throw e;
+    throw runtime_error("Problem opening file "+input_filename);
   }
 
   // Create group "all"
@@ -758,7 +753,7 @@ void System::read_bonds(const string& bond_file)
   catch (exception& e)
   {
     m_msg->msg(Messenger::ERROR,"Problem opening (bond) file "+bond_file);
-    throw e;
+    throw runtime_error("Problem opening (bond) file "+bond_file);
   }
   
   string line;
@@ -850,7 +845,7 @@ void System::read_angles(const string& angle_file)
   catch (exception& e)
   {
     m_msg->msg(Messenger::ERROR,"Problem opening (angle) file "+angle_file);
-    throw e;
+    throw runtime_error("Problem opening (angle) file "+angle_file);
   }
   
   string line;
@@ -952,7 +947,7 @@ void System::read_boundary_neighbours(const string& bound_neigh_file)
   catch (exception& e)
   {
     m_msg->msg(Messenger::ERROR,"Problem opening (boundary connectivity) file "+bound_neigh_file);
-    throw e;
+    throw runtime_error("Problem opening (boundary connectivity) file "+bound_neigh_file);
   }
   
   string line;

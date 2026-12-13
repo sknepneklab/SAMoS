@@ -38,7 +38,7 @@
 #include "system.hpp"
 #include "neighbour_list.hpp"
 
-#include "parse_parameters.hpp"
+#include "params.hpp"
 
 using std::string;
 using std::vector;

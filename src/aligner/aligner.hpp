@@ -47,7 +47,7 @@ typedef map<string,ExternalAlignPtr> ExternAlignType;
 
 /*! Aligner class handles all director aligners (pairwise and external field type) present 
  *  in the system. All aligners are stored in two STL maps which both have strings as keys
- *  while items are pointers (boost shared_ptr) to the PairAlign and ExternalAlign abstract classes,
+ *  while items are pointers (std::shared_ptr) to the PairAlign and ExternalAlign abstract classes,
  *  respectively. The integrator part of the code calls member functions of this class
  *  to perform actual alignment computation.
 */
@@ -59,6 +59,12 @@ public:
   //! \param sys Reference to the System object
   //! \param msg Reference to the system wide messenger
   Aligner(SystemPtr sys, const MessengerPtr msg) : m_system(sys), m_msg(msg), m_need_nlist(false) { }
+
+  //! \return the System this object acts on
+  SystemPtr get_system() const { return m_system; }
+  //! \return the messenger used by this object
+  MessengerPtr get_messenger() const { return m_msg; }
+
   
   //! Destructor
   ~Aligner()
@@ -93,6 +99,8 @@ public:
   //! \param params maps with new aligner parameters
   void add_pair_align_parameters(const string& name, pairs_type& params)
   {
+    if (m_pair_align.find(name) == m_pair_align.end())
+      throw runtime_error("No pair aligner named " + name + " has been added.");
     m_pair_align[name]->set_pair_parameters(params);
   }
   
@@ -101,6 +109,8 @@ public:
   //! \param params maps with new aligner parameters
   void add_external_align_parameters(const string& name, pairs_type& params)
   {
+    if (m_external_align.find(name) == m_external_align.end())
+      throw runtime_error("No external aligner named " + name + " has been added.");
     m_external_align[name]->set_parameters(params);
   }
   

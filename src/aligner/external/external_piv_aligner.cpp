@@ -103,14 +103,14 @@ void ExternalPIVAlign::__read_csv(const string & fname, PIVData & data)
 // Get a list of all files matching base name
 void ExternalPIVAlign::__get_file_list(const string & base_name, vector<string> & all_matching_files)
 {
-  const boost::regex filter(base_name + ".*\\."+m_ext);
-  directory_iterator end_itr;
-  for(directory_iterator i(m_path); i != end_itr; ++i)
+  const std::regex filter(base_name + ".*\\."+m_ext);
+  std::filesystem::directory_iterator end_itr;
+  for(std::filesystem::directory_iterator i(m_path); i != end_itr; ++i)
   { 
-     if( !is_regular_file(i->status()) ) continue;
-     boost::smatch what;
-     if( !boost::regex_match(i->path().filename().string(), what, filter) ) continue;
-     all_matching_files.push_back(m_path+i->path().filename().string());
+     if( !std::filesystem::is_regular_file(i->status()) ) continue;
+     const std::string fname = i->path().filename().string();
+     if( !std::regex_match(fname, filter) ) continue;
+     all_matching_files.push_back(m_path+fname);
   } 
   sort(all_matching_files.begin(), all_matching_files.end());
 }

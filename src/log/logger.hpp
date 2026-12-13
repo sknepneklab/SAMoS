@@ -30,6 +30,9 @@
 #ifndef __LOGGER_H__
 #define __LOGGER_H__
 
+
+#include "format.hpp"
+#include "string_utils.hpp"
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -40,13 +43,10 @@
 #include <iomanip>
 #include <ctime>
 
-#include <boost/format.hpp>
-#include <boost/algorithm/string.hpp>
-#include <boost/lexical_cast.hpp>
 
 
 #include "system.hpp"
-#include "parse_parameters.hpp"
+#include "params.hpp"
 #include "log.hpp"
 #include "log_step.hpp"
 #include "log_velocity.hpp"
@@ -66,9 +66,6 @@ using std::ofstream;
 using std::map;
 using std::endl;
 using std::list;
-using boost::format;
-using boost::lexical_cast;
-using boost::bad_lexical_cast;
 
 /*! Logger class handles output of various measurements,
  *  such as average velocity, energies, etc.

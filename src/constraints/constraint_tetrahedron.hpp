@@ -34,7 +34,7 @@
 
 #include "system.hpp"
 #include "vector3d.hpp"
-#include "parse_parameters.hpp"
+#include "params.hpp"
 #include "constraint.hpp"
 
 using std::sqrt;

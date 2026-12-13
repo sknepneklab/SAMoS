@@ -30,16 +30,17 @@
 #ifndef __PARTICLE_HPP__
 #define __PARTICLE_HPP__
 
+
+#include "format.hpp"
+#include "string_utils.hpp"
 #include <iostream>
 #include <list>
 #include <vector>
 #include <map>
 #include <string>
 
-#include <boost/format.hpp>
 
 using std::ostream;
-using boost::format;
 using std::map;
 using std::string;
 using std::list;

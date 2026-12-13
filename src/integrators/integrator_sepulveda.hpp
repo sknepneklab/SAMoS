@@ -30,11 +30,12 @@
 #ifndef __INTEGRATOR_SEPULVEDA_H__
 #define __INTEGRATOR_SEPULVEDA_H__
 
+
+#include "string_utils.hpp"
 #include <cmath>
 #include <string>
 #include <vector>
 
-#include <boost/algorithm/string.hpp>
 
 #include "integrator.hpp"
 #include "rng.hpp"
@@ -44,7 +45,6 @@ using std::exp;
 using std::string;
 using std::vector;
 
-using boost::algorithm::to_lower_copy;
 
 /*! IntegratorSepulveda class implements Sepulveda dynamics for the particle position.
     Particle director will not be integrated. 

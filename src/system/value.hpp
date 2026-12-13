@@ -30,19 +30,19 @@
 #ifndef __VALUE_HPP__
 #define __VALUE_HPP__
 
+
+#include "string_utils.hpp"
 #include <string>
 #include <exception>
 #include <memory>
 
 #include "messenger.hpp"
-#include "parse_parameters.hpp"
+#include "params.hpp"
 
 using std::string;
 using std::runtime_error;
 
 using std::make_shared;
-using boost::lexical_cast;
-using boost::bad_lexical_cast;
 
 //! Value class
 /*! Value is the abstract class that provides interface for different forms of 

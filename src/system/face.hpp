@@ -30,6 +30,9 @@
 #ifndef __FACE_HPP__
 #define __FACE_HPP__
 
+
+#include "format.hpp"
+#include "string_utils.hpp"
 #include <iostream>
 #include <vector>
 #include <string>
@@ -37,14 +40,10 @@
 #include <stdexcept>
 #include <cassert>
 
-#include <boost/format.hpp>
-#include <boost/lexical_cast.hpp>
 
 #include "vector3d.hpp"
 #include "matrix3d.hpp"
 
-using boost::format;
-using boost::lexical_cast;
 using std::ostream;
 using std::string;
 using std::vector;

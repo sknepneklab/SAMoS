@@ -30,6 +30,8 @@
 #ifndef __SYSTEM_HPP__
 #define __SYSTEM_HPP__
 
+
+#include "string_utils.hpp"
 #include <vector>
 #include <string>
 #include <stdexcept>
@@ -41,10 +43,6 @@
 #include <algorithm>
 #include <memory>
 
-#include <boost/regex.hpp>
-#include <boost/algorithm/string.hpp>
-#include <boost/algorithm/string/regex.hpp>
-//#include <boost/lexical_cast.hpp>
 
 #include "particle.hpp"
 #include "bond.hpp"
@@ -55,7 +53,7 @@
 #include "defaults.hpp"
 #include "mesh.hpp"
 
-#include "parse_parameters.hpp"
+#include "params.hpp"
 
 using std::vector;
 using std::string;
@@ -69,11 +67,6 @@ using std::find;
 using std::min_element;
 using std::shared_ptr;
 using std::make_shared;
-using boost::lexical_cast;
-using boost::bad_lexical_cast;
-using boost::split_regex;
-using boost::regex;
-using namespace boost::algorithm;
 
 /*! This class handles collection of all particles, i.e. the entire system.
  */
@@ -88,6 +81,9 @@ public:
   ~System() { m_particles.clear(); m_bonds.clear(); m_angles.clear(); }
   
   //! Get system size
+  //! \return the messenger used by the system
+  MessengerPtr get_messenger() const { return m_msg; }
+
   int size() { return m_particles.size(); } //!< \return Number of particles in the system.
   
   //! Get number of bonds

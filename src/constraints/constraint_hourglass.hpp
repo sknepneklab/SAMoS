@@ -33,7 +33,7 @@
 #include <cmath>
 
 #include "system.hpp"
-#include "parse_parameters.hpp"
+#include "params.hpp"
 #include "constraint.hpp"
 
 

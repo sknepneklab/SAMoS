@@ -50,7 +50,7 @@
 #include "messenger.hpp"
 #include "system.hpp"
 #include "cell_list.hpp"
-#include "parse_parameters.hpp"
+#include "params.hpp"
 
 using std::vector;
 using std::pair;

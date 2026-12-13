@@ -1,3 +1,10 @@
 build/
 *.pyc
 .*.swp
+
+# Python build
+build-dev/
+build-py/
+python/samos/*.so
+*.egg-info/
+__pycache__/

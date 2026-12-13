@@ -36,7 +36,7 @@
 
 #include "system.hpp"
 
-#include "parse_parameters.hpp"
+#include "params.hpp"
 
 using std::map;
 using std::pair;

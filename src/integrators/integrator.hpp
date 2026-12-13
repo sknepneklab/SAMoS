@@ -40,7 +40,7 @@
 #include "constrainer.hpp"
 #include "aligner.hpp" 
 #include "value.hpp"
-#include "parse_parameters.hpp"
+#include "params.hpp"
 
 using std::string;
 

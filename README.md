@@ -1,112 +1,108 @@
-# NOTE: C++11 required!!!
-
-While most of the code still uses the C++98 standard, in order to compile it a C++11 compiler is required.
-Due to problems with the boost/functional/factory library when compiling on Mac OS X (OS X High Sierra and later)
-SAMoS no longer uses that library. Instead a light-weight class factory was implemented using the
-C++11 standard (it relies on variadic templates).
-
 # Soft Active Matter on Surfaces (SAMoS)
 
-## 1. OS
+SAMoS is a particle-based simulation code for active matter confined to curved surfaces.
+The C++ core is exposed to Python as the `samos` package (built with
+[nanobind](https://github.com/wjakob/nanobind)). Every SAMoS class is available directly
+in Python, so a simulation is a short Python script.
 
-The code has been developed and tested under Linux and Mac OS X. 
-In principle it should be possible to build and run the code on 
-a Windows machine. However, this would require modifying the CMake
-build scripts. This has not been tested. 
+## 1. Quick example
 
-## 2. TUTORIALS
+```python
+import samos
 
-A detailed tutorial on how to set up a simulation in SAMoS can be found in 
-/path/to/SAMoS_install/doc/tutorial/tutorial.html
+msg = samos.Messenger("messages.msg")
+box = samos.Box(30, 30, 30)
+sys = samos.System("sphere.dat", box, msg)
+nlist = samos.NeighbourList(sys, rcut=2.4, pad=0.5)
 
-here */path/to/SAMoS_install/* is the directory where SAMoS is installed (see section 5 below).
+constraints = samos.Constrainer(sys)
+constraints.add("sphere", r=10)
 
-## 3. REQUIREMENTS
+pot = samos.Potential(sys)
+pot.add_pair("soft", nlist, k=10.0, a=1.0)
+pot.add_external("self_propulsion", alpha=1.0)
 
-SAMoS code is written in C++. Data analysis and initial configuration 
-building tools are written in Python 2.7 and require NumPy to run.
+aligner = samos.Aligner(sys)
+aligner.add_pair("polar", nlist, J=1.0)
 
-* Modern C++ compiler supporting the C++11 standard 
-* Boost libraries (1.48 or newer, in particular Spirit parser)
-* GNU Scientific Library (GSL) - version 1.13 or newer 
-* CMake (2.8 or newer) - it is recommended to install ccmake GUI
-* Doxygen - optional but recommended (LaTeX support for building the PDF reference manual
-* VTK library (version 5 or 6)
-* CGAL library (version 4.3 or newer). NOTE: Code will fail to compile with CGAL 4.2 or older
+integrators = samos.IntegratorManager(sys, constraints, pot, aligner, nlist)
+integrators.set_dt(0.01)
+integrators.add("brownian_pos", seed=0, mu=1.0)
+integrators.add("brownian_align", seed=0, nu=0.01)
 
-**NOTE:** On Mac OS X, it is suggested to use Mac Ports to install all necessary libraries.
+sim = samos.Simulation(sys, integrators, constraints, pot, aligner, nlist)
+sim.add_dump(samos.Dump(sys, "sphere", nlist, type="vtp", freq=1000, multi=True))
+sim.add_log(samos.Logger(sys, "sphere.log", pot, aligner, freq=100, velocity=True, soft_energy=True))
+sim.run(10000)
 
-**NOTE:** SAMoS is able to generate VTP files as its output. We suggest installing and using ParaView 
-to visualise the results. 
+print(sys.positions.shape)   # particle data as NumPy arrays
+```
 
-## 4. COMPILING 
+Parameters are passed as keyword arguments, as in the old configuration files
+(`True` sets a flag; `False`/`None` omits the parameter). Use a dict for names
+that are Python keywords, e.g. `sys.add_group("g1", {"type": 1})`.
+`samos.available()` lists all constraints, potentials, aligners, integrators and
+population controls by name. Outputs are flushed and closed when the
+objects are destroyed (end of script, or `del` them).
 
-a) Clone the code from the GitHub repository using 
+The examples in `configurations/` and `doc/tutorial/examples/` are Python scripts.
 
-    git clone https://github.com/sknepneklab/SAMoS.git
+## 2. Requirements
 
-b) cd SAMoS (or the name of the directory you chose to download the code into) <br />
-c) mkdir build <br />
-d) cd build <br />
-e) ccmake ../ <br />
-f) Use the CMake's GUI to chose appropriate settings <br />
-g) Press 'c' key several times to configure <br />
-h) If all libraries have been found, CMake will allow you to create a Makefile. If not, please exit CMake GUI and install missing libraries. <br />
-i) Press 'g' to create Make files. This will terminate CMake's GUI is return you to the shell. <br />
-j) Type 'make -j 8' (-j option tells make how many parallel threads to use to compile; on a 4-core machine one can typically use 8 threads). <br /> 
-k) If the compilation is successful, an executable 'samos' should appear in the build directory.
+* C++17 compiler
+* Python 3.9 or newer, NumPy
+* CMake 3.18 or newer
+* GNU Scientific Library (GSL)
+* zlib
+* VTK 9 (optional; needed for VTP output)
+* CGAL 5 (optional; needed for tissue/cell simulations)
 
-**NOTE:** Some Linux distributions with newer C++ compilers may have problems with running 8 parallel threads and can cause the machine to crash. 
-If this happens, use '-j 2', which is likely not to cause any problems on most modern computers. 
+Boost is no longer used by SAMoS itself. Note that CGAL still uses some Boost headers internally.
 
-**NOTE:** SAMoS uses many templated libraries in Boost. Compiling it may take several minutes even on a very fast machine.
+## 3. Building and installing
 
-**NOTE:** Depending on the compiler, you may get a number of warning messages. Those are harmless and you may safely ignore them.  
+The package is built with scikit-build-core:
 
-**NOTE:** SAMoS will only compile using c++11 (or newer) standard.
+    pip install .
 
-**WARNING:** Some Mac users have reported problems with compiling SAMoS on Sierra and High Sierra using packages installed with 'brew'. Switching to 
-the 'MacPorts' seems to solve the problem.   
+If VTK is not found automatically, point CMake to it, e.g.
 
-## 5. INSTALLING SAMoS 
+    CMAKE_ARGS="-DVTK_DIR=$HOME/Library/VTK/9.2/lib/cmake/vtk-9.2" pip install .
 
-After build has been successfully completed you can install SAMoS by typing 
+CMake options: `SAMOS_USE_VTK`, `SAMOS_USE_CGAL` (both ON by default), `SAMOS_NATIVE_ARCH`
+(build with `-march=native`), `ENABLE_DOXYGEN`.
 
-make install 
+For development, an in-tree build that copies the compiled module into `python/samos`:
 
-in the build directory. This will install SAMoS package into $HOME/samos directory, where $HOME is 
-the environment variable containing full path to your home directory. 
+    cmake -S . -B build-dev -DSAMOS_COPY_TO_SOURCE=ON -DVTK_DIR=...
+    cmake --build build-dev -j 8
+    PYTHONPATH=python python -m pytest tests
 
-  - SAMoS binary (samos) will be placed in $HOME/samos/bin 
-  - Examples will be in  $HOME/samos/examples 
-  - Analysis scripts will be placed in $HOME/samos/analysis 
-  - Basic tutorial files will be placed in $HOME/samos/doc/tutorial
+## 4. Running
 
-Please make sure to add $HOME/samos/analysis to your PYTHONPATH shell variable and $HOME/samos/bin to the PATH variable.
+Run a script with `python my_simulation.py`.
 
-**NOTE:** You can change the default installation directory by setting CMAKE_INSTALL_PREFIX variable in step 4. 
+A command-line tool is also installed:
 
+    samos info                      # version, optional features and available objects
+    samos run old_config.conf       # run a legacy configuration file
+    samos convert old_config.conf   # translate a legacy .conf file into a Python script
 
-## 6. RUNNING SAMoS
+The legacy `.conf` reader is provided for converting old work; new simulations should be written in Python.
 
-The code requires two files to run:
+## 5. Tutorials
 
-   1. conf file containing simulation parameters, force field, integrator type, etc.
-   2. data file containing initial position of particles (see configurations directory for a number of examples)
+A detailed tutorial can be found in `doc/tutorial/tutorial.html`. The tutorial text still shows
+the old `.conf` syntax. The matching Python scripts are in `doc/tutorial/examples`.
 
-**NOTE:** Format of the configuration and data files can be found in the 'configurations' directory.
-
-code is executed with 
-
-./samos conf_file.conf
-
-## 7. SOURCE DIRECTORY STRUCTURE
+## 6. SOURCE DIRECTORY STRUCTURE
 
 ```
 samos 
    /FormerAnalysis   - some earlier versions of scripts for data analysis
    /analysis         - current set of tools for analysing simulation results 
-   /build            - build directory (contains the executable)
+   /python/samos     - Python package (pure-Python part; the compiled module _samos is built from src/python)
+   /tests            - pytest test suite
    /configurations   - contains set of directories with examples of different systems that can be studies with SAMoS. Some directories 
                        contain Python scripts for generating initial configurations. 
    /doc              - Doxygen files for generating documentation
@@ -120,18 +116,19 @@ samos
       /integrators   - Implements several integrators of the equations of motion
       /log           - Handles logging of the simulation state (e.g., current time step, total energy, etc.)
       /messenger     - Handles info, warning and error messages produced by the code, as well as generating metadata (JSON of XML format)
-      /parser        - Set of Boost Spirit parsers for parsing configuration files
       /population    - Handles 'population' control (e.g., cell division and death, particle type change, particle removal and addition, etc.)
+      /python        - nanobind bindings (one Python class per C++ class)
+      /simulation    - Registry of named objects, integrator/population managers, main simulation loop
       /potential     - Implements various interactions (some of them may not be actual potential)
          /angle      - Angle potentials for filament simulations
          /bond       - Bond potentials for filament simulations 
          /external   - Potentials (and forces) acting on a single particle (such as external field)
          /pair       - Pair (or multibody) forces acting as the result of interparticle interactions (e.g., Lennard-Jones)
       /system        - Definition of the base classes that define the system (particles, simulation box, mesh, etc.)
-      /utils         - Several utility functions (e.g., random number generator classes)
+      /utils         - Utility code (random numbers, standard-library replacements for former Boost dependencies)
 ```
 
-## 8. CREDITS
+## 7. CREDITS
 
 ### Lead developer:
 

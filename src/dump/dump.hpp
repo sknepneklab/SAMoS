@@ -30,6 +30,13 @@
 #ifndef __DUMP_H__
 #define __DUMP_H__
 
+
+#include "format.hpp"
+#include "string_utils.hpp"
+#include "property_tree.hpp"
+#include "filter_stream.hpp"
+namespace pt = samos::pt;
+namespace bo = samos;
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -37,18 +44,10 @@
 #include <list>
 #include <utility>
 #include <regex>
-#include <boost/format.hpp>
-#include <boost/algorithm/string.hpp>
 
 // Handles data compression (requires zlib)
-#include <boost/iostreams/filtering_stream.hpp>    
-#include <boost/iostreams/filtering_streambuf.hpp>
-#include <boost/iostreams/copy.hpp>
-#include <boost/iostreams/filter/gzip.hpp>
 
 // Handles JSON output for AJM
-#include <boost/property_tree/ptree.hpp>
-#include <boost/property_tree/json_parser.hpp>
 
 // Handle VTP output
 #ifdef HAS_VTK
@@ -65,11 +64,9 @@
 #include <vtkDoubleArray.h>
 #endif
 
-namespace bo = boost::iostreams;
-namespace pt = boost::property_tree;
 
 #include "system.hpp"
-#include "parse_parameters.hpp"
+#include "params.hpp"
 #include "neighbour_list.hpp"
 
 using std::string;
@@ -77,8 +74,6 @@ using std::ofstream;
 using std::map;
 using std::endl;
 using std::list;
-using boost::format;
-using boost::replace_all;
 
 /*! Dump class handles output of system's state, such 
  *  as particle coordinates, velocities, forces, etc.
@@ -94,6 +89,7 @@ public:
   //! Destructor
   ~Dump()
   {
+    m_out.pop();
     if (!m_multi_print) m_file.close();
     m_type_ext.clear();
     m_to_print.clear();

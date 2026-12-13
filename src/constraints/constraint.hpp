@@ -34,7 +34,7 @@
 
 #include "system.hpp"
 
-#include "parse_parameters.hpp"
+#include "params.hpp"
 
 
 /*! Base class for a generic constraint

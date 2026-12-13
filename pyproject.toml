@@ -1,0 +1,39 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "samos"
+version = "0.2.0"
+description = "SAMoS: Soft Active Matter on Surfaces"
+readme = "README.md"
+requires-python = ">=3.8"
+license = {file = "LICENSE.txt"}
+authors = [
+  {name = "Rastko Sknepnek"},
+  {name = "Silke Henkes"},
+]
+dependencies = ["numpy"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: C++",
+  "License :: OSI Approved :: GNU General Public License v2 or later (GPLv2+)",
+  "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+samos = "samos.__main__:main"
+
+[tool.scikit-build]
+minimum-version = "0.10"
+build-dir = "build-py/{wheel_tag}"
+cmake.build-type = "Release"
+wheel.packages = ["python/samos"]
+sdist.include = ["src/**/*", "python/**/*", "CMakeLists.txt", "README.md", "LICENSE.txt"]
+sdist.exclude = ["build", "configurations", "doc", "analysis", "FormerAnalysis", "utils"]
+
+[tool.scikit-build.cmake.define]
+BUILD_TESTING = "OFF"

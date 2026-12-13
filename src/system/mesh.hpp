@@ -30,6 +30,9 @@
 #ifndef __MESH_HPP__
 #define __MESH_HPP__
 
+
+#include "format.hpp"
+#include "string_utils.hpp"
 #include "vertex.hpp"
 #include "edge.hpp"
 #include "face.hpp"
@@ -45,9 +48,7 @@
 #include <iostream>
 
 
-#include <boost/format.hpp>
 
-using boost::format;
 using std::string;
 using std::vector;
 using std::map;

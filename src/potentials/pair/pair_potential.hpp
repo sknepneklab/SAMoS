@@ -37,7 +37,7 @@
 #include "system.hpp"
 #include "neighbour_list.hpp"
 #include "value.hpp"
-#include "parse_parameters.hpp"
+#include "params.hpp"
 
 using std::map;
 using std::pair;

@@ -30,6 +30,9 @@
 #ifndef __VERTEX_HPP__
 #define __VERTEX_HPP__
 
+
+#include "format.hpp"
+#include "string_utils.hpp"
 #include "particle.hpp"
 #include "vector3d.hpp"
 
@@ -38,9 +41,7 @@
 #include <cmath>
 #include <stdexcept>
 
-#include <boost/format.hpp>
 
-using boost::format;
 using std::string;
 using std::vector;
 using std::endl;

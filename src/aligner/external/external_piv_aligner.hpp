@@ -35,9 +35,9 @@
 #include <string>
 #include <sstream>
 #include <algorithm>
+#include <filesystem>
+#include <regex>
 
-#include <boost/filesystem.hpp>
-#include <boost/regex.hpp>
 
 
 #include "external_aligner.hpp"
@@ -48,7 +48,6 @@ using std::sqrt;
 using std::string;
 using std::vector;
 using std::sort;
-using namespace boost::filesystem;
 
 //! Structure that handles parameters for the polar alignment 
 struct PIVData

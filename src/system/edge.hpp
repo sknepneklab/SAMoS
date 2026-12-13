@@ -30,14 +30,15 @@
 #ifndef __EDGE_HPP__
 #define __EDGE_HPP__
 
+
+#include "format.hpp"
+#include "string_utils.hpp"
 const int NO_FACE = -1;   // value indicting that one of the faces is not set
 
 #include <iostream>
-#include <boost/format.hpp>
 
 using std::ostream;
 using std::endl;
-using boost::format;
 
 /*! Edge class keeps track of the edge information in the mesh.
  *  Edges are directed, so this data structure implement a half-edge.

@@ -53,6 +53,12 @@ public:
   //! \param sys Reference to the System object
   //! \param msg Reference to the system wide messenger
   Constrainer(SystemPtr sys, const MessengerPtr msg) : m_system(sys), m_msg(msg) { }
+
+  //! \return the System this object acts on
+  SystemPtr get_system() const { return m_system; }
+  //! \return the messenger used by this object
+  MessengerPtr get_messenger() const { return m_msg; }
+
   
   //! Destructor
   ~Constrainer()
