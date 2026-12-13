@@ -37,6 +37,8 @@ import numpy as np
 import argparse
 from random import uniform
 
+from particle import write_json
+
 # Base class for Python particle
 
 
@@ -73,12 +75,13 @@ class TriangularPlane:
         for i in range(self.nside):
             for j in range(self.nside):
                 x = i*dx + 0.5*j*dx
-                if x > self.L[0]:
+                if x >= self.L[0]:
                     x = x - self.L[0]
-                    y = j*dy
-                    z = 0
-                    k = nside*j+i
-                    self.particles[k].r = [x, y, z]
+                y = j*dy
+                z = 0
+                k = self.nside*j+i
+                # shift to the SAMoS box, which spans -L/2 ... L/2
+                self.particles[k].r = [x - 0.5*self.L[0], y - 0.5*self.L[1], z]
 
     def __generate_vel(self, vav=1.0):
         for p in self.particles:
@@ -111,7 +114,7 @@ parser.add_argument("-L", "--length", type=float,
 parser.add_argument("-f", "--phi",  type=float,
                     default=0.5, help="packing fraction")
 parser.add_argument("-o", "--output", type=str,
-                    default='out.dat', help="output file")
+                    default='out.json', help="output file")
 parser.add_argument("-v", "--vavr", type=float,
                     default=1.0, help="average velocity")
 args = parser.parse_args()
@@ -141,7 +144,11 @@ phireal = N*np.pi*r0**2/args.length**2
 print("Number of particles " + str(N) + " and real phi " + str(phireal))
 
 p = TriangularPlane(args.length, nside, N, args.vavr)
-p.write(args.output)
+if args.output.endswith('.json'):
+    write_json(args.output, p.particles, box=(args.length, args.length, 10.0), periodic=True,
+               metadata=dict(vars(args), generator='triangular_plane.py'))
+else:
+    p.write(args.output)
 
 end = datetime.now()
 

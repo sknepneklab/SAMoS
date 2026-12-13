@@ -56,9 +56,9 @@ sys = samos.System('cornea.txt', box, msg, periodic=True)
 nlist = samos.NeighbourList(sys, rcut=3.2, pad=0.5)
 
 # The particles are divided into three groups: group 1 is moving, group 2 are the glued stem cells and group 3 is the glued boundary
-sys.add_group('g1', type=0)
-sys.add_group('g2', type=1)
-sys.add_group('g3', type=2)
+sys.add_group('g1', type=1)
+sys.add_group('g2', type=2)
+sys.add_group('g3', type=3)
 
 # In following we define different data outputs
 

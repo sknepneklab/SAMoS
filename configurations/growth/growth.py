@@ -39,14 +39,10 @@ msg = samos.Messenger('messages.msg')
 # Parameters are sent to JSON file for simple data curation
 msg.add_config_file('configuration', 'json')
 
-# A really large box for growth
-box = samos.Box(1000.0, 1000.0, 10.0)
-
-# We read in cell positions
-sys = samos.System('sfinal.input', box, msg)
-
-# Read boundary connectivity of the cell patch
-sys.read_cell_boundary('sfinal.boundary')
+# Read the initial configuration from a single JSON file: the box (1000x1000x10, not periodic),
+# particles and the boundary connectivity of the tissue
+# (converted from the legacy input files sfinal.input and sfinal.boundary).
+sys = samos.System('sfinal.json', messenger=msg)
 
 # The triangulation flag indicates that our particles are vertices of a mesh and we are running a cell simulation.
 nlist = samos.NeighbourList(sys, rcut=2.4, pad=0.5, build_faces=True, triangulation=True)

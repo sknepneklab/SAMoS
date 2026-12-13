@@ -32,7 +32,7 @@ minimum-version = "0.10"
 build-dir = "build-py/{wheel_tag}"
 cmake.build-type = "Release"
 wheel.packages = ["python/samos"]
-sdist.include = ["src/**/*", "python/**/*", "CMakeLists.txt", "README.md", "LICENSE.txt"]
+sdist.include = ["src/**/*", "python/**/*", "third_party/**/*", "CMakeLists.txt", "README.md", "LICENSE.txt"]
 sdist.exclude = ["build", "configurations", "doc", "analysis", "FormerAnalysis", "utils"]
 
 [tool.scikit-build.cmake.define]

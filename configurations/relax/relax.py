@@ -36,11 +36,10 @@ msg = samos.Messenger('messages.msg')
 # Parameter files are written in JSON format for data curation
 msg.add_config_file('configuration', 'json')
 
-# We use fixed boundary conditions.
-box = samos.Box(100.0, 100.0, 10.0)
-
-# We read in particle positions
-sys = samos.System('out.input', box, msg)
+# Read the initial configuration from a single JSON file: the box (100x100x10, not periodic),
+# particles
+# (converted from the legacy input file out.input).
+sys = samos.System('out.json', messenger=msg)
 
 # We set the neighbour list with cutoff distance 2.4 and padding distance of 0.5
 nlist = samos.NeighbourList(sys, rcut=2.5, pad=0.5)

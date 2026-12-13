@@ -64,9 +64,9 @@ class SphereCornea:
 		self.poly = poly
 		self.boundary=boundary # as before
 		self.Nbound = int(1.5*2.0*pi*self.R*sin(self.alpha)/2.0) # Dense boundary wall, linear packing fraction 1.5
-		self.particles = [Particle(i,0) for i in range(N)]
-		self.boundparticles = [Particle(i,1) for i in range(N,N+self.Nbound)]
-		self.boundparticles.extend([Particle(i,2) for i in range(N+self.Nbound,N+2*self.Nbound)])
+		self.particles = [Particle(i,1) for i in range(N)]
+		self.boundparticles = [Particle(i,2) for i in range(N,N+self.Nbound)]
+		self.boundparticles.extend([Particle(i,3) for i in range(N+self.Nbound,N+2*self.Nbound)])
 		self.__generate_posinside()
 		self.__generate_posbound()
 		self.__generate_posbound2()
@@ -139,7 +139,7 @@ class SphereCornea:
 	def write(self,outfile):
 		gentime = datetime.now()
 		out = open(outfile,'w')
-		out.write('# Total of %s particles\n' % str(self.N+self.Nbound))
+		out.write('# Total of %s particles\n' % str(self.N+2*self.Nbound))
 		out.write('# Generated on : %s\n' % str(gentime))
 		out.write('# id  type radius  x   y   z   vx   vy   vz   nx   ny   nz  omega\n')
 		for p in self.particles:
@@ -178,42 +178,47 @@ parser.add_argument("-R", "--radius", type=float, default=10.0, help="sphere rad
 parser.add_argument("-a", "--alpha", type=float, default=pi/2, help="cone angle")
 parser.add_argument("-f", "--phi",  type=float, default=0.5, help="packing fraction")
 parser.add_argument("-p", "--poly", type=float, default=0.0, help="polydispersity fraction")
-parser.add_argument("-o", "--output", type=str, default='out.dat', help="output file")
+parser.add_argument("-o", "--output", type=str, default='out.json', help="output file (.json: JSON configuration, otherwise legacy text format)")
 parser.add_argument("-v", "--vavr", type=float, default=0.0, help="average velocity")
 parser.add_argument("-b", "--boundary", type=int, default=0, help="boundary n: 0 random 1 outward 2 inward")
 parser.add_argument("-vb", "--verbose", type=bool, default=False, help="plot configuration?")
 args = parser.parse_args()
 
-print
-print "\tActive Particles on Curved Spaces (APCS)"
-print "\tBuilding of an initial cornea configuration"
-print 
-print "\tSilke Henkes, Rastko Sknepnek"
-print "\tUniversity of Aberdeen and University of Dundee"
-print "\t(c) 2013, 2015"
-print "\t----------------------------------------------"
-print 
-print "\tRadius : ", args.radius
-print "\tPacking fraction : ", args.phi
-print "\tAverage velocity : ", args.vavr
+print()
+print("\tActive Particles on Curved Spaces (APCS)")
+print("\tBuilding of an initial cornea configuration")
+print()
+print("\tSilke Henkes, Rastko Sknepnek")
+print("\tUniversity of Aberdeen and University of Dundee")
+print("\t(c) 2013, 2015")
+print("\t----------------------------------------------")
+print()
+print("\tRadius : ", args.radius)
+print("\tPacking fraction : ", args.phi)
+print("\tAverage velocity : ", args.vavr)
 N=int(round(4.0*args.radius**2*args.phi*(1.0-cos(args.alpha))))
-print "\tTotal number of particles : ", N
-print "\tOutput file : ", args.output
-print 
+print("\tTotal number of particles : ", N)
+print("\tOutput file : ", args.output)
+print()
 
 start = datetime.now()
 
 
 s = SphereCornea(args.radius, N, args.alpha,args.poly, args.vavr,args.boundary)
-s.write(args.output)
+if args.output.endswith('.json'):
+	# JSON configuration; the box is the smallest box that contains the cornea
+	write_json(args.output, s.particles + s.boundparticles,
+	           metadata=dict(vars(args), generator='cornea.py', N=N))
+else:
+	s.write(args.output)
 
 end = datetime.now()
 
 total = end - start
 
-print 
-print "  *** Completed in ", total.total_seconds(), " seconds *** "
-print
+print()
+print("  *** Completed in ", total.total_seconds(), " seconds *** ")
+print()
 
 if args.verbose:
 	fig = plt.figure()

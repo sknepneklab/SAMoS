@@ -84,6 +84,8 @@ endif()
 # All of SAMoS as a static library, so C++ tests or other front ends can link to it
 add_library(samos_core STATIC ${SAMOS_SOURCES})
 target_include_directories(samos_core PUBLIC ${SAMOS_INCLUDE_DIRS})
+# nlohmann/json (single header, MIT license) for JSON configurations
+target_include_directories(samos_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 if(CGAL_FOUND)
   # CGAL has to come first: other dependencies (e.g., from a conda environment) may add an 
   # include directory that contains an older CGAL version.

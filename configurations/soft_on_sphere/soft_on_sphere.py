@@ -38,14 +38,10 @@ msg = samos.Messenger('messages.msg')
 # Send metadata into file confing.json
 msg.add_config_file('sphere', 'json')
 
-# Every simulation requires a box
-# "fixed" means that no periodic boundary is applied (irrelevant here due to spherical geometry)
-# box is cubic with size 30x30x30 (lenght units) and spans from -15 to 15 in
-# each direction
-box = samos.Box(30.0, 30.0, 30.0)
-
-# We read in particle positions from file sphere.dat
-sys = samos.System('sphere.dat', box, msg)
+# Read the initial configuration from a single JSON file: the box (30x30x30, not periodic),
+# particles
+# (converted from the legacy input file sphere.dat).
+sys = samos.System('sphere.json', messenger=msg)
 
 # We set the neighbour list with cutoff distance 1.5 and padding distance of 0.5
 nlist = samos.NeighbourList(sys, rcut=2.4, pad=0.5)

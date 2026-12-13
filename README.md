@@ -11,8 +11,7 @@ in Python, so a simulation is a short Python script.
 import samos
 
 msg = samos.Messenger("messages.msg")
-box = samos.Box(30, 30, 30)
-sys = samos.System("sphere.dat", box, msg)
+sys = samos.System("sphere.json", messenger=msg)   # box and particles (see Initial configurations)
 nlist = samos.NeighbourList(sys, rcut=2.4, pad=0.5)
 
 constraints = samos.Constrainer(sys)
@@ -47,7 +46,88 @@ objects are destroyed (end of script, or `del` them).
 
 The examples in `configurations/` and `doc/tutorial/examples/` are Python scripts.
 
-## 2. Requirements
+## 2. Initial configurations
+
+The initial state of a simulation (the box, particles, bonds, angles and the boundary of
+tissues) is a single JSON file:
+
+```json
+{
+  "format": "samos",
+  "schema_version": 1,
+  "box": {"lengths": [61.0, 61.0, 2.0], "periodic": true},
+  "particles": [
+    {"id": 0, "r": [-5.47, -28.83, 0.0], "n": [-0.90, -0.43, 0.0], "molecule": 0},
+    {"id": 1, "r": [-4.69, -28.20, 0.0], "n": [-0.65, 0.76, 0.0], "molecule": 0},
+    {"id": 2, "r": [-5.53, -27.66, 0.0], "n": [0.99, 0.15, 0.0], "molecule": 0}
+  ],
+  "bonds": [
+    {"id": 0, "particles": [0, 1]},
+    {"id": 1, "particles": [1, 2]}
+  ],
+  "angles": [
+    {"id": 0, "particles": [0, 1, 2]}
+  ],
+  "metadata": {"description": "a short filament"}
+}
+```
+
+`sys = samos.System("filaments.json", messenger=msg)` reads it.
+
+* **box**: `lengths` (Lx, Ly, Lz) of the box, which spans -L/2 to L/2 in each direction, and
+  `periodic` (default false).
+* **particles** (required): `id` (0, 1, ..., N-1, in any order) and position `r` are required.
+  Optional fields with their defaults:
+  * `type` (1), `radius` (1);
+  * velocity `v` (0), director `n` ([1, 0, 0]), normal `normal` (0), angular velocity `omega` (0);
+  * rod `length` (1), periodic `image` ([0, 0, 0]), `parent` (-1), `mass` (1), `age` (0);
+  * `molecule`: either all particles have it or none does. Ids are 0, ..., M-1; by default each
+    particle is a molecule.
+  * native area `A0` (π radius²) and `default_A0` (A0), for tissues.
+  * `boundary` and `in_tissue` (tissues): a particle with `boundary` is part of the tissue unless
+    `in_tissue` is false. If any particle has one of them, the groups `tissue`, `environment`,
+    `boundary` and `internal` are created.
+* **bonds** and **angles**: `id` (0, 1, ...), `particles` ([i, j] or [i, j, k], with j the vertex of
+  the angle), `type` (1) and `exclude` (true). Excluded pairs do not interact through pair
+  potentials.
+* **boundary_neighbours**: pairs `[i, j]` of neighbouring boundary particles of a tissue.
+* **num_types**: `{"particles": n, "bonds": n, "angles": n}`, needed only if a simulation will use
+  more types than the configuration has (e.g. population control that changes particle types).
+  Defaults to the largest type present.
+* **metadata**: any JSON object, stored with the configuration.
+
+The reader is strict, so a mistake does not pass silently. Duplicate or unknown keys,
+missing or repeated ids, particles outside the box, non-numbers and similar errors stop the run,
+and the error message points to the offending entry (e.g. `particles[12].r: particle is outside the box`).
+
+Configurations are built in Python with `samos.Configuration`:
+
+```python
+conf = samos.Configuration(box=(61.0, 61.0, 2.0), periodic=True)
+ids = conf.add_particles(r, n=directors, molecule=chain_ids)    # arrays with one row per particle
+conf.add_bonds(np.column_stack([ids[:-1], ids[1:]]))
+conf.add_angles(np.column_stack([ids[:-2], ids[1:-1], ids[2:]]))
+conf.write("filaments.json")
+```
+
+The generators in `configurations/MakeConfigurations` write JSON configurations when the output
+file name ends in `.json`.
+
+**Restarts.** `sys.write_configuration("state.json")` writes the current state of a simulation, and
+`samos.Dump(sys, "state", type="json", freq=10000)` writes `state_<step>.json` files periodically.
+Either can be used to start a new simulation.
+
+**Legacy input.** Particle, bond, angle and boundary files in the old text format are still
+read: `samos.System("plane.dat", samos.Box(100, 100, 10), msg, periodic=True)` followed by
+`sys.read_bonds(...)`, `sys.read_angles(...)` and `sys.read_cell_boundary(...)`. They can be
+converted into a single JSON file with
+
+    samos convert-input filaments.input --box 61 61 2 --periodic \
+        --bonds filaments.bonds --angles filaments.angles -o filaments.json
+
+or with `samos.convert_legacy` from Python.
+
+## 3. Requirements
 
 * C++17 compiler
 * Python 3.9 or newer, NumPy
@@ -55,11 +135,12 @@ The examples in `configurations/` and `doc/tutorial/examples/` are Python script
 * GNU Scientific Library (GSL)
 * zlib
 * CGAL 6 (optional, header-only; needed for tissue/cell simulations)
+* nlohmann/json (single header, bundled in `third_party/`)
 
 Boost is no longer used by SAMoS itself. Note that CGAL still uses some Boost headers internally.
 VTP output for ParaView is written by SAMoS directly and does not need the VTK library.
 
-## 3. Building and installing
+## 4. Building and installing
 
 The package is built with scikit-build-core:
 
@@ -78,7 +159,7 @@ For development, an in-tree build that copies the compiled module into `python/s
     cmake --build build-dev -j 8
     PYTHONPATH=python python -m pytest tests
 
-## 4. Running
+## 5. Running
 
 Run a script with `python my_simulation.py`.
 
@@ -87,15 +168,16 @@ A command-line tool is also installed:
     samos info                      # version, optional features and available objects
     samos run old_config.conf       # run a legacy configuration file
     samos convert old_config.conf   # translate a legacy .conf file into a Python script
+    samos convert-input particles.dat --box 100 100 10 -o particles.json   # legacy input files -> JSON
 
 The legacy `.conf` reader is provided for converting old work; new simulations should be written in Python.
 
-## 5. Tutorials
+## 6. Tutorials
 
 A detailed tutorial can be found in `doc/tutorial/tutorial.html`. The tutorial text still shows
 the old `.conf` syntax. The matching Python scripts are in `doc/tutorial/examples`.
 
-## 6. Tissues: the Active Vertex Model
+## 7. Tissues: the Active Vertex Model
 
 The `vertex_particle` ("vp") pair potential implements the Active Vertex Model (AVM) of
 D. L. Barton, S. Henkes, C. J. Weijer and R. Sknepnek, PLoS Comput. Biol. 13, e1005569 (2017).
@@ -138,7 +220,7 @@ these files itself; the VTK library is not needed. Open the `.pvd` file in ParaV
 * `dual=True`: cells as polygons with Id, Type, Area, Perimeter, ShapeIndex, NativeArea, Centre,
   Velocity, Force, Director and Stress. `dual_boundary=True` also includes boundary cells.
 
-## 7. SOURCE DIRECTORY STRUCTURE
+## 8. SOURCE DIRECTORY STRUCTURE
 
 ```
 samos 
@@ -146,10 +228,11 @@ samos
    /analysis         - current set of tools for analysing simulation results 
    /python/samos     - Python package (pure-Python part; the compiled module _samos is built from src/python)
    /tests            - pytest test suite
-   /configurations   - contains set of directories with examples of different systems that can be studies with SAMoS. Some directories 
-                       contain Python scripts for generating initial configurations. 
+   /configurations   - contains set of directories with examples of different systems that can be studies with SAMoS. Initial
+                       configurations are JSON files; MakeConfigurations contains Python scripts for generating them.
    /doc              - Doxygen files for generating documentation
    /utils            - Several additional utilities for building initial configuration 
+   /third_party      - bundled third-party code (nlohmann/json)
    /src              - Source code 
       \aligner       - Implementations of different alignment interactions that control particle orientation 
          \pair       - Pairwise aligners (alignments between pairs of particles)
@@ -171,7 +254,7 @@ samos
       /utils         - Utility code (random numbers, standard-library replacements for former Boost dependencies)
 ```
 
-## 8. CREDITS
+## 9. CREDITS
 
 ### Lead developer:
 

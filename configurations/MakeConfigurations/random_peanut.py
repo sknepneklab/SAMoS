@@ -137,36 +137,39 @@ parser = argparse.ArgumentParser()
 parser.add_argument("-a", "--a", type=float, default=8.0, help="parameter a")
 parser.add_argument("-b", "--b", type=float, default=10.0, help="parameter b")
 parser.add_argument("-f", "--phi",  type=float, default=0.5, help="packing fraction")
-parser.add_argument("-o", "--output", type=str, default='out.dat', help="output file")
+parser.add_argument("-o", "--output", type=str, default='out.json', help="output file")
 parser.add_argument("-v", "--vavr", type=float, default=1.0, help="average velocity")
 parser.add_argument("-x", "--xyz", type=str, default=None, help="name of the XYZ file for surface reconstruction")
 args = parser.parse_args()
 
-print
-print "\tActive Particles on Curved Spaces (APCS)"
-print "\tBuilding of a random configuration on a peanut"
-print 
-print "\tRastko Sknepnek"
-print "\tUniversity of Dundee"
-print "\t(c) 2013, 2014"
-print "\t----------------------------------------------"
-print 
-print "\ta : ", args.a
-print "\tb : ", args.b
-print "\tPacking fraction : ", args.phi
-print "\tAverage velocity : ", args.vavr
+print()
+print("\tActive Particles on Curved Spaces (APCS)")
+print("\tBuilding of a random configuration on a peanut")
+print() 
+print("\tRastko Sknepnek")
+print("\tUniversity of Dundee")
+print("\t(c) 2013, 2014")
+print("\t----------------------------------------------")
+print() 
+print("\ta : ", args.a)
+print("\tb : ", args.b)
+print("\tPacking fraction : ", args.phi)
+print("\tAverage velocity : ", args.vavr)
 ###### WRONG !!!!#########
 N=int(round(4.0*args.a**2*args.phi))   
 ##########################
-print "\tTotal number of particles : ", N
-print "\tOutput file : ", args.output
-print 
+print("\tTotal number of particles : ", N)
+print("\tOutput file : ", args.output)
+print() 
 
 start = datetime.now()
 
 
 p = Peanut(args.a, args.b, N, args.vavr)
-p.write(args.output)
+if args.output.endswith('.json'):
+  write_json(args.output, p.particles, metadata=dict(vars(args), generator='random_peanut.py'))
+else:
+  p.write(args.output)
 
 if args.xyz != None:
   p.write_xyz(args.xyz)
@@ -175,6 +178,6 @@ end = datetime.now()
 
 total = end - start
 
-print 
-print "  *** Completed in ", total.total_seconds(), " seconds *** "
-print
+print() 
+print("  *** Completed in ", total.total_seconds(), " seconds *** ")
+print()

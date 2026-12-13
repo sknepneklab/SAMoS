@@ -105,13 +105,13 @@ class Circle:
       self.particles[i].R = uniform(1-0.5*self.poly,1+0.5*self.poly)
   
   def __generate_posbound(self):
-	for i in range(self.Nbound):
-	  # fractional position along circumference (angle)
-	  sval = 1.0*i/self.Nbound*2*pi
-	  self.boundparticles[i].r=[self.R*cos(sval),self.R*sin(sval),0]
-	  # introduce a little noise there; no ratchets here
-	  self.boundparticles[i].R = uniform(1-0.5*self.poly,1+0.5*self.poly)
-	  
+    for i in range(self.Nbound):
+      # fractional position along circumference (angle)
+      sval = 1.0*i/self.Nbound*2*pi
+      self.boundparticles[i].r=[self.R*cos(sval),self.R*sin(sval),0]
+      # introduce a little noise there; no ratchets here
+      self.boundparticles[i].R = uniform(1-0.5*self.poly,1+0.5*self.poly)
+      
   def __generate_vel(self,vav=1.0):
     for p in self.particles:
       phi = uniform(0,2*pi)
@@ -123,14 +123,14 @@ class Circle:
       p.n = [cos(phi),sin(phi),0.0]
     # This is actually intriguing: make them point inwards, outwards or random
     for i in range(self.Nbound):
-	  if self.boundary==2:
-	    sval = 1.0*i/self.Nbound*2*pi+pi
-	  elif self.boundary==1:
-	    sval = 1.0*i/self.Nbound*2*pi
-	  else:
-		sval = uniform(0,2*pi)
-	  self.boundparticles[i].n=[cos(sval),sin(sval),0]
-	  
+      if self.boundary==2:
+        sval = 1.0*i/self.Nbound*2*pi+pi
+      elif self.boundary==1:
+        sval = 1.0*i/self.Nbound*2*pi
+      else:
+        sval = uniform(0,2*pi)
+      self.boundparticles[i].n=[cos(sval),sin(sval),0]
+      
   def write(self,outfile):
     gentime = datetime.now()
     out = open(outfile,'w')
@@ -148,51 +148,56 @@ class Circle:
       nx, ny, nz = p.n
       out.write('%d  %d  %f %f  %f  %f  %f  %f  %f  %f  %f  %f  %f\n' % (p.idx,p.tp,p.R,x,y,z,vx,vy,vz,nx,ny,nz,p.omega))
     out.close()
-	  
+      
 parser = argparse.ArgumentParser()
 #parser.add_argument("-r", "--R", type=float, default=10.0, help="glued circle radius")
 parser.add_argument("-n", "--N", type=int, default=1000, help="number of particles")
 parser.add_argument("-p", "--poly", type=float, default=0.0, help="polydispersity fraction")
 parser.add_argument("-f", "--phi",  type=float, default=1.0, help="packing fraction")
-parser.add_argument("-o", "--output", type=str, default='out.dat', help="output file")
+parser.add_argument("-o", "--output", type=str, default='out.json', help="output file (.json: JSON configuration, otherwise legacy text format)")
 parser.add_argument("-v", "--vavr", type=float, default=0.1, help="average velocity")
 parser.add_argument("-b", "--boundary", type=int, default=0, help="boundary n: 0 random 1 outward 2 inward")
 args = parser.parse_args()
 
-print
-print "\tActive Particles on Curved Spaces (APCS)"
-print "\tBuilding a glued circle random configuration on the plane"
-print 
-print "\tRastko Sknepnek"
-print "\tUniversity of Dundee"
-print "\t(c) 2013"
-print 
-print "\tSilke Henkes"
-print "\tUniversity of Aberdeen"
-print "\t(c) 2014"
-print "\t----------------------------------------------"
-print 
-#print "\tRadius : ", args.R
-print "\tpolydispersity: ", args.poly
+print()
+print("\tActive Particles on Curved Spaces (APCS)")
+print("\tBuilding a glued circle random configuration on the plane")
+print()
+print("\tRastko Sknepnek")
+print("\tUniversity of Dundee")
+print("\t(c) 2013")
+print()
+print("\tSilke Henkes")
+print("\tUniversity of Aberdeen")
+print("\t(c) 2014")
+print("\t----------------------------------------------")
+print()
+#print("\tRadius : ", args.R)
+print("\tpolydispersity: ", args.poly)
 #N = int(round(args.R**2*args.phi/4.0)) # An individual particle has area pi R^2 = 4 pi
-print "\tPacking fraction : ", args.phi
-print "\tNumber of particles : ", args.N
+print("\tPacking fraction : ", args.phi)
+print("\tNumber of particles : ", args.N)
 R = sqrt(args.N/args.phi)
-print "\tRadius : ", R
-print "\tAverage velocity : ", args.vavr
-print "\tBoundary type (0 random 1 outward 2 inward) : ", args.boundary
-print "\tOutput file : ", args.output
-print 
+print("\tRadius : ", R)
+print("\tAverage velocity : ", args.vavr)
+print("\tBoundary type (0 random 1 outward 2 inward) : ", args.boundary)
+print("\tOutput file : ", args.output)
+print()
 
 start = datetime.now()
 #def __init__(self, R, N, v, poly):
 p = Circle(R, args.N, args.vavr,args.poly,args.boundary)
-p.write(args.output)
+if args.output.endswith('.json'):
+  # JSON configuration; the box is the smallest box that contains the circle
+  write_json(args.output, p.particles + p.boundparticles,
+             metadata=dict(vars(args), generator='plane_circle_epithelial.py', radius=R))
+else:
+  p.write(args.output)
 
 end = datetime.now()
 
 total = end - start
 
-print 
-print "  *** Completed in ", total.total_seconds(), " seconds *** "
-print
+print()
+print("  *** Completed in ", total.total_seconds(), " seconds *** ")
+print()

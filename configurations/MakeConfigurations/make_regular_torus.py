@@ -107,7 +107,7 @@ parser.add_argument("--r", dest='r', type=float, default=4.0, help="small radius
 parser.add_argument("--m", dest='m',  type=int, default=6, help="m parameter")
 parser.add_argument("--n", dest='n',  type=int, default=3, help="n parameter")
 parser.add_argument("--l", dest='l',  type=int, default=6, help="l parameter")
-parser.add_argument("--o", dest='out', type=str, default='torus.dat', help="output file")
+parser.add_argument("--o", dest='out', type=str, default='torus.json', help="output file (.json: JSON configuration, otherwise legacy text format)")
 args = parser.parse_args()
 
 print()
@@ -130,7 +130,11 @@ print("\tExpected number of particles : ", N)
 start = datetime.now()
 
 T = Torus(args.R, args.r, args.m, args.n, args.l)
-T.write(args.out)
+if args.out.endswith('.json'):
+  # JSON configuration; the box is the smallest box that contains the torus
+  write_json(args.out, T.particles, metadata=dict(vars(args), generator='make_regular_torus.py'))
+else:
+  T.write(args.out)
 
 end = datetime.now()
 

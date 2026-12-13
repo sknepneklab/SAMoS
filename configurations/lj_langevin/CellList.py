@@ -55,10 +55,10 @@ class Cell:
     self.indices.append(idx)
     
   def printMe(self):
-    print "I am cell " + str(self.idx)
-    print "My position is: " + str(self.r)
-    print "My particles are: " + str(self.indices)
-    print "My neighbour cells are: " + str(self.neighbors)
+    print("I am cell " + str(self.idx))
+    print("My position is: " + str(self.r))
+    print("My particles are: " + str(self.indices))
+    print("My neighbour cells are: " + str(self.neighbors))
     
   
 class CellList:
@@ -67,15 +67,15 @@ class CellList:
     self.Lx, self.Ly, self.Lz = L
     self.r_cut = r_cut
     self.cell_indices = {}
-    self.nx = int(self.Lx/r_cut)
-    self.ny = int(self.Ly/r_cut)
-    self.nz = int(self.Ly/r_cut)
+    self.nx = max(1, int(self.Lx/r_cut))
+    self.ny = max(1, int(self.Ly/r_cut))
+    self.nz = max(1, int(self.Lz/r_cut))
     self.dx = self.Lx/float(self.nx)
     self.dy = self.Ly/float(self.ny)
     self.dz = self.Lz/float(self.nz)
     # total number of cells
     n_cell = self.nx*self.ny*self.nz
-    print "Created CellList with " + str(n_cell) + " squares."
+    print("Created CellList with " + str(n_cell) + " squares.")
     # Cell list is a python list
     self.cell_list = [None for i in range(n_cell)]
     for i in range(self.nx):
@@ -110,10 +110,8 @@ class CellList:
   # Then add it with add_vertex of cell
   # Give the index to the list of cell indices: this particle is in this cell
   def add_particle(self, rval, idx, cell_idx = None):
-    if cell_idx == None:
+    if cell_idx is None:
       cell_idx = self.get_cell_idx(rval)
-    else:
-      cell_idx = cell_index    
     self.cell_list[cell_idx].add_particle(idx)
     self.cell_indices[idx] = cell_idx
     #print "Added particle " + str(idx) + " to cell " + str(cell_idx)
@@ -121,7 +119,8 @@ class CellList:
   # Nuke the contents of the whole cell list
   def wipe(self):
     for cell in self.cell_list:
-      cell.vertices = []
+      cell.indices = []
+    self.cell_indices = {}
       
   # Get the neighbours of particle at position rval
   # This means looking at the neighbour boxes (including oneself), and copying their list of neighbours into one
@@ -138,5 +137,5 @@ class CellList:
     
   def printMe(self):
       for cell in self.cell_list:
-	cell.printMe()
+        cell.printMe()
       

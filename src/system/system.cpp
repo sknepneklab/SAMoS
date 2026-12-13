@@ -56,20 +56,37 @@ using samos::split_line;
  * \param msg Pointer to the Messenger object
  * \param box Pointer to the simulation box object
  */
-System::System(const string& input_filename, MessengerPtr msg, BoxPtr box) : m_msg(msg), 
-                                                                             m_box(box), 
-                                                                             m_mesh(Mesh()),
-                                                                             m_periodic(false),
-                                                                             m_force_nlist_rebuild(false),
-                                                                             m_nlist_rescale(1.0),
-                                                                             m_current_particle_flag(0),
-                                                                             m_dt(0.0),
-                                                                             m_max_mesh_iter(100),
-                                                                             m_boundary_type(1),
-                                                                             m_has_boundary_neighbours(false),
-                                                                             m_record_force_type(false)
+System::System(MessengerPtr msg, BoxPtr box) : m_msg(msg), 
+                                               m_box(box), 
+                                               m_mesh(Mesh()),
+                                               m_periodic(false),
+                                               m_time_step(0),
+                                               m_run_step(0),
+                                               m_compute_per_particle_eng(false),
+                                               m_num_groups(0),
+                                               m_force_nlist_rebuild(false),
+                                               m_nlist_rescale(1.0),
+                                               m_n_types(0),
+                                               m_n_bond_types(0),
+                                               m_n_angle_types(0),
+                                               m_current_particle_flag(0),
+                                               m_dt(0.0),
+                                               m_has_exclusions(false),
+                                               m_max_mesh_iter(100),
+                                               m_boundary_type(1),
+                                               m_has_boundary_neighbours(false),
+                                               m_record_force_type(false)
 {
   m_mesh.set_box(m_box, m_periodic);
+}
+
+/*! Construct the system from a particle file in the legacy (text) format.
+ *  \param input_filename name of the file with particle data
+ *  \param msg messenger
+ *  \param box simulation box
+*/
+System::System(const string& input_filename, MessengerPtr msg, BoxPtr box) : System(msg, box)
+{
   vector<int> types;
   vector<string> s_line;
   map<string, int> column_key;
@@ -100,12 +117,6 @@ System::System(const string& input_filename, MessengerPtr msg, BoxPtr box) : m_m
     throw runtime_error("Problem opening file "+input_filename);
   }
 
-  // Create group "all"
-  m_group["all"] = make_shared<Group>(Group(0,"all"));
-  m_num_groups = 1;
-  
-  m_msg->msg(Messenger::INFO,"Generated group 'all' containing all particles.");
-
   string line;
   m_msg->msg(Messenger::INFO,"Reading particle coordinates from file: "+input_filename);
   m_msg->write_config("system.input_file",input_filename);
@@ -126,17 +137,8 @@ System::System(const string& input_filename, MessengerPtr msg, BoxPtr box) : m_m
           m_msg->msg(Messenger::INFO,"Column " + lexical_cast<string>(col_idx) + " of input file is : " + s_line[col_idx] + ".");
           cout << "Column " << lexical_cast<string>(col_idx) <<  " of input file is : " << s_line[col_idx] << endl;
         }
-        if (column_key.find("boundary") != column_key.end())  // Create two groups for boundary and internal particles
-        {
-          m_group["tissue"] = make_shared<Group>(Group(1,"tissue"));
-          m_group["environment"] = make_shared<Group>(Group(2,"environment"));
-          m_group["boundary"] = make_shared<Group>(Group(3,"boundary"));
-          m_group["internal"] = make_shared<Group>(Group(4,"internal"));
-          m_num_groups = 5;
-          m_msg->msg(Messenger::INFO,"Generated groups 'tissue', 'environment', 'boundary' and 'internal' to distinguish particles beloging to the tissue or not.");
-          m_msg->msg(Messenger::INFO,"Generated groups 'boundary' and 'internal' to distinguish if tissue particles are inside or on the boundary.");
+        if (column_key.find("boundary") != column_key.end())  // tissue: groups for boundary and internal particles are created below
           has_boundary = true;
-        }
         write_keys = false;
       }
       s_line = split_line(line);
@@ -397,45 +399,8 @@ System::System(const string& input_filename, MessengerPtr msg, BoxPtr box) : m_m
   m_msg->write_config("system.n_particles",lexical_cast<string>(m_particles.size()));
   inp.close();
   
-  // Populate group 'all'
-  // As well as boundary and internal groups, if those are present
-  for (unsigned int i = 0; i < m_particles.size(); i++)
-  {
-    m_group["all"]->add_particle(i);
-    m_particles[i].add_group("all");
-    if (has_boundary)
-    {
-      Particle& p = m_particles[i];
-      if (p.in_tissue)
-      {
-        m_group["tissue"]->add_particle(i);
-        m_particles[i].add_group("tissue");
-        if (p.boundary)
-        {
-          m_group["boundary"]->add_particle(i);
-          m_particles[i].add_group("boundary");
-        }
-        else
-        {
-          m_group["internal"]->add_particle(i);
-          m_particles[i].add_group("internal");
-        }
-      }
-      else
-      {
-        m_group["environment"]->add_particle(i);
-        m_particles[i].add_group("environment");
-      }
-    }
-  }
-  // Make sure molecules exist
-  if (m_molecules.size() == 0)
-    for (unsigned int i = 0; i < m_particles.size(); i++)
-    {
-      Particle& p = m_particles[i];
-      m_molecules.push_back(vector<int>(1,p.get_id()));
-    }
-      
+  this->create_default_groups(has_boundary);
+  this->populate_default_groups(has_boundary);
   
   m_n_types = types.size();
    
@@ -445,6 +410,249 @@ System::System(const string& input_filename, MessengerPtr msg, BoxPtr box) : m_m
   this->disable_per_particle_eng();
   
   m_has_exclusions = false;
+}
+
+/*! Construct the system from a configuration (see configuration.hpp).
+ *  The configuration has been validated when it was read, so here we only set up the system.
+ *  \param conf configuration
+ *  \param msg messenger
+ *  \param source name of the file the configuration was read from (for the record)
+*/
+System::System(const samos::Configuration& conf, MessengerPtr msg, const string& source) : System(msg, make_shared<Box>(conf.Lx, conf.Ly, conf.Lz))
+{
+  m_msg->msg(Messenger::INFO,"Reading configuration from JSON file: "+source);
+  m_msg->write_config("system.input_file",source);
+  m_msg->write_config("system.box.lx",lexical_cast<string>(conf.Lx));
+  m_msg->write_config("system.box.ly",lexical_cast<string>(conf.Ly));
+  m_msg->write_config("system.box.lz",lexical_cast<string>(conf.Lz));
+  this->set_periodic(conf.periodic);
+  
+  m_particles = conf.particles;
+  m_current_particle_flag = static_cast<int>(m_particles.size());
+  for (const Particle& p : m_particles)
+    if (p.boundary)
+      m_boundary.push_back(p.get_id());
+  if (conf.has_molecules)
+  {
+    int n_mol = 0;
+    for (const Particle& p : m_particles)
+      n_mol = std::max(n_mol, p.molecule + 1);
+    m_molecules.assign(n_mol, vector<int>());
+    for (const Particle& p : m_particles)
+      m_molecules[p.molecule].push_back(p.get_id());
+  }
+  m_msg->msg(Messenger::INFO,"Read data for "+lexical_cast<string>(m_particles.size())+" particles.");
+  m_msg->write_config("system.n_particles",lexical_cast<string>(m_particles.size()));
+  
+  this->create_default_groups(conf.tissue);
+  this->populate_default_groups(conf.tissue);
+  
+  m_n_types = conf.n_types;
+  m_msg->msg(Messenger::INFO,"There are " + lexical_cast<string>(m_n_types) + " particle types in the system.");
+  m_msg->write_config("system.n_types",lexical_cast<string>(m_n_types));
+  m_n_bond_types = conf.n_bond_types;
+  m_n_angle_types = conf.n_angle_types;
+  
+  if (conf.has_bonds)
+  {
+    this->init_exclusions();
+    for (size_t b = 0; b < conf.bonds.size(); b++)
+    {
+      const Bond& bond = conf.bonds[b];
+      this->add_bond(bond.id, bond.type, bond.i, bond.j, conf.bond_exclude[b]);
+    }
+    m_has_exclusions = true;
+    m_msg->msg(Messenger::INFO,"Read data for "+lexical_cast<string>(m_bonds.size())+" bonds.");
+    m_msg->write_config("system.n_bonds",lexical_cast<string>(m_bonds.size()));
+  }
+  if (conf.has_angles)
+  {
+    this->init_exclusions();
+    for (size_t a = 0; a < conf.angles.size(); a++)
+    {
+      const Angle& angle = conf.angles[a];
+      this->add_angle(angle.id, angle.type, angle.i, angle.j, angle.k, conf.angle_exclude[a]);
+    }
+    m_has_exclusions = true;
+    m_msg->msg(Messenger::INFO,"Read data for "+lexical_cast<string>(m_angles.size())+" angles.");
+    m_msg->write_config("system.n_angles",lexical_cast<string>(m_angles.size()));
+  }
+  if (conf.has_boundary_neighbours)
+  {
+    for (const std::pair<int,int>& bn : conf.boundary_neighbours)
+      this->add_boundary_neighbours(bn.first, bn.second);
+    m_has_boundary_neighbours = true;
+  }
+  
+  this->disable_per_particle_eng();
+}
+
+/*! Create default groups. Group "all" always exists. Tissues also have groups "tissue" 
+ *  (particles that are part of the tissue), "environment" (all other particles), "boundary"
+ *  and "internal" (tissue particles on the boundary of the tissue and inside it).
+ *  \param tissue if true, create groups for tissue simulations
+*/
+void System::create_default_groups(bool tissue)
+{
+  m_group["all"] = make_shared<Group>(Group(0,"all"));
+  m_num_groups = 1;
+  m_msg->msg(Messenger::INFO,"Generated group 'all' containing all particles.");
+  if (tissue)
+  {
+    m_group["tissue"] = make_shared<Group>(Group(1,"tissue"));
+    m_group["environment"] = make_shared<Group>(Group(2,"environment"));
+    m_group["boundary"] = make_shared<Group>(Group(3,"boundary"));
+    m_group["internal"] = make_shared<Group>(Group(4,"internal"));
+    m_num_groups = 5;
+    m_msg->msg(Messenger::INFO,"Generated groups 'tissue', 'environment', 'boundary' and 'internal' to distinguish particles beloging to the tissue or not.");
+    m_msg->msg(Messenger::INFO,"Generated groups 'boundary' and 'internal' to distinguish if tissue particles are inside or on the boundary.");
+  }
+}
+
+/*! Add all particles to the default groups. If molecules have not been defined, 
+ *  each particle is a molecule.
+ *  \param tissue if true, also populate groups for tissue simulations
+*/
+void System::populate_default_groups(bool tissue)
+{
+  for (unsigned int i = 0; i < m_particles.size(); i++)
+  {
+    Particle& p = m_particles[i];
+    m_group["all"]->add_particle(i);
+    p.add_group("all");
+    if (tissue)
+    {
+      if (p.in_tissue)
+      {
+        m_group["tissue"]->add_particle(i);
+        p.add_group("tissue");
+        if (p.boundary)
+        {
+          m_group["boundary"]->add_particle(i);
+          p.add_group("boundary");
+        }
+        else
+        {
+          m_group["internal"]->add_particle(i);
+          p.add_group("internal");
+        }
+      }
+      else
+      {
+        m_group["environment"]->add_particle(i);
+        p.add_group("environment");
+      }
+    }
+  }
+  // Make sure molecules exist
+  if (m_molecules.size() == 0)
+    for (unsigned int i = 0; i < m_particles.size(); i++)
+      m_molecules.push_back(vector<int>(1,m_particles[i].get_id()));
+}
+
+//! Make sure that each particle has a (possibly empty) list of excluded particles
+void System::init_exclusions()
+{
+  if (m_exclusions.size() == 0)
+    for (int i = 0; i < this->size(); i++)
+      m_exclusions.push_back(vector<int>());
+}
+
+/*! Add a bond between particles i and j.
+ *  \param id bond id (equal to its index)
+ *  \param tp bond type
+ *  \param i first particle
+ *  \param j second particle
+ *  \param exclude if true, exclude the pair from non-bonded interactions
+*/
+void System::add_bond(int id, int tp, int i, int j, bool exclude)
+{
+  if (i < 0 || i >= this->size())
+  {
+    m_msg->msg(Messenger::ERROR,"Index of first particle "+lexical_cast<string>(i)+" is larger than the total number of particles.");
+    throw runtime_error("Wrong particle index.");
+  }
+  if (j < 0 || j >= this->size())
+  {
+    m_msg->msg(Messenger::ERROR,"Index of second particle "+lexical_cast<string>(j)+" is larger than the total number of particles.");
+    throw runtime_error("Wrong particle index.");
+  }
+  m_bonds.push_back(Bond(id, tp, i, j));
+  m_particles[i].bonds.push_back(id);
+  m_particles[j].bonds.push_back(id);
+  if (exclude)
+  {
+    if (!this->in_exclusion(i,j))
+      m_exclusions[i].push_back(j);
+    if (!this->in_exclusion(j,i))
+      m_exclusions[j].push_back(i);
+  }
+}
+
+/*! Add an angle between particles i, j and k (j is in the middle).
+ *  \param id angle id (equal to its index)
+ *  \param tp angle type
+ *  \param i first (left) particle
+ *  \param j second (middle) particle
+ *  \param k third (right) particle
+ *  \param exclude if true, exclude all three pairs from non-bonded interactions
+*/
+void System::add_angle(int id, int tp, int i, int j, int k, bool exclude)
+{
+  if (i < 0 || i >= this->size())
+  {
+    m_msg->msg(Messenger::ERROR,"Index of first (left) particle "+lexical_cast<string>(i)+" is larger than the total number of particles.");
+    throw runtime_error("Wrong particle index.");
+  }
+  if (j < 0 || j >= this->size())
+  {
+    m_msg->msg(Messenger::ERROR,"Index of second (middle) particle "+lexical_cast<string>(j)+" is larger than the total number of particles.");
+    throw runtime_error("Wrong particle index.");
+  }
+  if (k < 0 || k >= this->size())
+  {
+    m_msg->msg(Messenger::ERROR,"Index of third (right) particle "+lexical_cast<string>(k)+" is larger than the total number of particles.");
+    throw runtime_error("Wrong particle index.");
+  }
+  m_angles.push_back(Angle(id, tp, i, j, k));
+  m_particles[i].angles.push_back(id);
+  m_particles[j].angles.push_back(id);
+  m_particles[k].angles.push_back(id);
+  if (exclude)
+  {
+    int idx[3] = {i, j, k};
+    for (int a = 0; a < 3; a++)
+      for (int b = 0; b < 3; b++)
+        if (a != b && !this->in_exclusion(idx[a], idx[b]))
+          m_exclusions[idx[a]].push_back(idx[b]);
+  }
+}
+
+/*! Make boundary particles i and j neighbours along the boundary of the tissue.
+ *  \param i boundary particle
+ *  \param j boundary particle
+*/
+void System::add_boundary_neighbours(int i, int j)
+{
+  if (i < 0 || i >= this->size())
+  {
+    m_msg->msg(Messenger::ERROR,"Index of first particle "+lexical_cast<string>(i)+" is larger than the total number of particles.");
+    throw runtime_error("Wrong particle index.");
+  }
+  if (j < 0 || j >= this->size())
+  {
+    m_msg->msg(Messenger::ERROR,"Index of second particle "+lexical_cast<string>(j)+" is larger than the total number of particles.");
+    throw runtime_error("Wrong particle index.");
+  }
+  Particle& pi = m_particles[i];
+  Particle& pj = m_particles[j];
+  if (!(pi.boundary && pj.boundary))
+  {
+    m_msg->msg(Messenger::ERROR,"Both particles have to be boundary particles in order to define them as boundary neighbours.");
+    throw runtime_error("Inconsistent boundary connectivity information.");
+  }
+  pi.boundary_neigh.push_back(j);
+  pj.boundary_neigh.push_back(i);
 }
 
 /*! Generate a group of particles
@@ -645,7 +853,7 @@ void System::remove_particle(int id)
   for (unsigned int i = 0; i < m_molecules.size(); i++)
   {
     for (unsigned int j = 0; j < m_molecules[i].size(); j++)
-      if (m_molecules[i][j] > mol_id) 
+      if (m_molecules[i][j] > id)    // molecules store particle ids, which have been shifted down
        m_molecules[i][j]--; 
   }
   // Update all groups
@@ -761,10 +969,7 @@ void System::read_bonds(const string& bond_file)
   m_msg->msg(Messenger::INFO,"Reading bond information from file: "+bond_file);
   m_msg->write_config("system.bond_file",bond_file);
   
-  // Handle exclusions
-  if (m_exclusions.size() == 0)
-    for (int i = 0; i < this->size(); i++)
-      m_exclusions.push_back(vector<int>());
+  this->init_exclusions();
   
   inp.exceptions ( std::ifstream::badbit ); // need to reset ios exceptions to avoid EOF failure of getline
   while ( getline(inp, line) )
@@ -787,26 +992,7 @@ void System::read_bonds(const string& bond_file)
       if (s_line.size() > 4)
         if (s_line[4] == "include_nb")
           exclude = false;
-      if (i >= m_particles.size())
-      {
-        m_msg->msg(Messenger::ERROR,"Index of first particle "+lexical_cast<string>(i)+" is larger than the total number of particles.");
-        throw runtime_error("Wrong particle index.");
-      }
-      if (j >= m_particles.size())
-      {
-        m_msg->msg(Messenger::ERROR,"Index of second particle "+lexical_cast<string>(j)+" is larger than the total number of particles.");
-        throw runtime_error("Wrong particle index.");
-      }
-      m_bonds.push_back(Bond(id, tp, i, j));
-      m_particles[i].bonds.push_back(id);
-      m_particles[j].bonds.push_back(id);
-      if (exclude)
-      {
-        if (!this->in_exclusion(i,j))
-          m_exclusions[i].push_back(j);
-        if (!this->in_exclusion(j,i))
-          m_exclusions[j].push_back(i);
-      }
+      this->add_bond(id, tp, i, j, exclude);
       if (find(types.begin(), types.end(), tp) == types.end())
         types.push_back(tp);
     }
@@ -853,10 +1039,7 @@ void System::read_angles(const string& angle_file)
   m_msg->msg(Messenger::INFO,"Reading angle information from file: "+angle_file);
   m_msg->write_config("system.angle_file",angle_file);
   
-  // Handle exclusions
-  if (m_exclusions.size() == 0)
-    for (int i = 0; i < this->size(); i++)
-      m_exclusions.push_back(vector<int>());
+  this->init_exclusions();
   
   inp.exceptions ( std::ifstream::badbit ); // need to reset ios exceptions to avoid EOF failure of getline
   while ( getline(inp, line) )
@@ -880,40 +1063,7 @@ void System::read_angles(const string& angle_file)
       if (s_line.size() > 5)
         if (s_line[5] == "include_nb")
           exclude = false;
-      if (i >= m_particles.size())
-      {
-        m_msg->msg(Messenger::ERROR,"Index of first (m_systemleft) particle "+lexical_cast<string>(i)+" is larger than the total number of particles.");
-        throw runtime_error("Wrong particle index.");
-      }
-      if (j >= m_particles.size())
-      {
-        m_msg->msg(Messenger::ERROR,"Index of second (middle) particle "+lexical_cast<string>(j)+" is larger than the total number of particles.");
-        throw runtime_error("Wrong particle index.");
-      }
-      if (k >= m_particles.size())
-      {
-        m_msg->msg(Messenger::ERROR,"Index of third (right) particle "+lexical_cast<string>(k)+" is larger than the total number of particles.");
-        throw runtime_error("Wrong particle index.");
-      }
-      m_angles.push_back(Angle(id, tp, i, j, k));
-      m_particles[i].angles.push_back(id);
-      m_particles[j].angles.push_back(id);
-      m_particles[k].angles.push_back(id);
-      if (exclude)
-      {
-        if (!this->in_exclusion(i,j))
-          m_exclusions[i].push_back(j);
-        if (!this->in_exclusion(i,k))
-          m_exclusions[i].push_back(k);
-        if (!this->in_exclusion(j,i))
-          m_exclusions[j].push_back(i);
-        if (!this->in_exclusion(j,k))
-          m_exclusions[j].push_back(k);
-        if (!this->in_exclusion(k,i))
-          m_exclusions[k].push_back(i);
-        if (!this->in_exclusion(k,j))
-          m_exclusions[k].push_back(j);
-      }
+      this->add_angle(id, tp, i, j, k, exclude);
       if (find(types.begin(), types.end(), tp) == types.end())
         types.push_back(tp);
     }
@@ -969,27 +1119,9 @@ void System::read_boundary_neighbours(const string& bound_neigh_file)
         m_msg->msg(Messenger::ERROR,"Insufficient number of parameters to define a bondary neighbours. " + lexical_cast<string>(s_line.size()) + " given, but " + lexical_cast<string>(3) + " expected.");
         throw runtime_error("Insufficient number of parameters in the boundary connectivity file.");
       }
-      unsigned int i = lexical_cast<int>(s_line[1]);   // read id of first particle
-      unsigned int j = lexical_cast<int>(s_line[2]);   // read id of second particle
-      if (i >= m_particles.size())
-      {
-        m_msg->msg(Messenger::ERROR,"Index of first particle "+lexical_cast<string>(i)+" is larger than the total number of particles.");
-        throw runtime_error("Wrong particle index.");
-      }
-      if (j >= m_particles.size())
-      {
-        m_msg->msg(Messenger::ERROR,"Index of second particle "+lexical_cast<string>(j)+" is larger than the total number of particles.");
-        throw runtime_error("Wrong particle index.");
-      }
-      Particle& pi = m_particles[i];
-      Particle& pj = m_particles[j];
-      if (!(pi.boundary && pj.boundary))
-      {
-        m_msg->msg(Messenger::ERROR,"Both particles have to be boundary particles in order to define them as boundary neighbours.");
-        throw runtime_error("Inconsistent boundary connectivity information.");
-      }
-      pi.boundary_neigh.push_back(j);
-      pj.boundary_neigh.push_back(i);
+      int i = lexical_cast<int>(s_line[1]);   // read id of first particle
+      int j = lexical_cast<int>(s_line[2]);   // read id of second particle
+      this->add_boundary_neighbours(i, j);
     }
   }
   m_has_boundary_neighbours = true;

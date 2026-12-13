@@ -30,6 +30,24 @@
 namespace
 {
 
+//! True if a file name has the .json extension (any case)
+bool is_json_file(const std::string& file)
+{
+  if (file.size() < 5) return false;
+  std::string ext = file.substr(file.size() - 5);
+  for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return ext == ".json";
+}
+
+//! Serialise a Python dict (or None) as a JSON object 
+std::string metadata_json(nb::handle metadata)
+{
+  if (metadata.is_none()) return "{}";
+  if (!nb::isinstance<nb::dict>(metadata))
+    throw std::invalid_argument("metadata has to be a dict.");
+  return nb::cast<std::string>(nb::module_::import_("json").attr("dumps")(metadata));
+}
+
 using Vec3Array = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
 using InVec3Array = nb::ndarray<const double, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
 
@@ -189,17 +207,40 @@ void export_core(nb::module_& m)
 
   // ----------------------------------------------------------------- System
   nb::class_<System>(m, "System", "Particles, bonds, angles, groups and the simulation box.")
-    .def(nb::new_([](const std::string& file, BoxPtr box, MessengerPtr msg, bool periodic)
+    .def(nb::new_([](const std::string& file, BoxPtr box, MessengerPtr msg, std::optional<bool> periodic)
          {
            if (!msg) msg = std::make_shared<Messenger>("messages.msg");
-           if (!box) throw std::invalid_argument("A Box is required.");
-           auto sys = std::make_shared<System>(file, msg, box);
-           sys->set_periodic(periodic);
+           SystemPtr sys;
+           if (is_json_file(file))
+           {
+             if (box || periodic.has_value())
+               throw std::invalid_argument("The box and periodic boundary conditions are read from the JSON configuration " + file +
+                                           ". Do not pass `box` or `periodic`.");
+             sys = std::make_shared<System>(samos::read_configuration(file), msg, file);
+           }
+           else
+           {
+             if (!box) throw std::invalid_argument("A Box is required for input files in the legacy (text) format.");
+             sys = std::make_shared<System>(file, msg, box);
+             sys->set_periodic(periodic.value_or(false));
+           }
            msg->msg(Messenger::INFO, "Finished reading system coordinates from " + file + ".");
            return sys;
          }),
-         "input"_a, "box"_a, "messenger"_a.none() = nb::none(), "periodic"_a = false,
-         "Read particles from `input`. Messages go to `messenger` (default: a new Messenger('messages.msg')).")
+         "input"_a, "box"_a.none() = nb::none(), "messenger"_a.none() = nb::none(), "periodic"_a.none() = nb::none(),
+         "System(input, box=None, messenger=None, periodic=None)\n\n"
+         "Read the initial configuration from `input`. A JSON configuration (*.json) contains the box, particles, bonds,\n"
+         "angles and tissue boundary, e.g. System('cells.json', messenger=msg). Files in the legacy text format need\n"
+         "a box: System('particles.dat', samos.Box(10, 10, 10), msg, periodic=True); bonds, angles and the tissue\n"
+         "boundary are then read with read_bonds, read_angles and read_cell_boundary.\n"
+         "Messages go to `messenger` (default: a new Messenger('messages.msg')).")
+    .def("to_json", [](System& s, nb::handle metadata) { return samos::configuration_json(s, metadata_json(metadata)); },
+         "metadata"_a.none() = nb::none(),
+         "The current state of the system as a JSON configuration (string). `metadata` is a dict stored with it.")
+    .def("write_configuration", [](System& s, const std::string& file, nb::handle metadata)
+         { samos::write_configuration(s, file, metadata_json(metadata)); },
+         "file"_a, "metadata"_a.none() = nb::none(),
+         "Write the current state of the system into a JSON configuration file (e.g., to restart a simulation).")
     .def("read_bonds", &System::read_bonds, "file"_a)
     .def("read_angles", &System::read_angles, "file"_a)
     .def("read_cell_boundary", &System::read_boundary_neighbours, "file"_a,
@@ -236,7 +277,7 @@ void export_core(nb::module_& m)
     .def_prop_rw("periodic", &System::get_periodic, &System::set_periodic)
     .def_prop_ro("dt", &System::get_integrator_step)
     .def_prop_ro("step", &System::get_step)
-    .def("has_group", &System::group_ok, "name"_a)
+    .def("has_group", &System::has_group, "name"_a, "True if group `name` exists.")
     .def("compute_area", &System::compute_area)
     .def("reset_forces", &System::reset_forces, "Set forces, torques and per-particle energies of all particles to zero.")
     .def("update_mesh", &System::update_mesh,

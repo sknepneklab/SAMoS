@@ -34,15 +34,10 @@ msg = samos.Messenger('messages.msg')
 # parameters will be sent out in JSON format for data curation
 msg.add_config_file('configuration', 'json')
 
-# box is cubic with size 100x100x10
-# we use fixed boundary conditions as required by AVM
-box = samos.Box(100.0, 100.0, 10.0)
-
-# We read in cell positions
-sys = samos.System('fixed.input', box, msg)
-
-# Read boundary connectivity of the tissue patch
-sys.read_cell_boundary('fixed.boundary')
+# Read the initial configuration from a single JSON file: the box (100x100x10, not periodic),
+# particles and the boundary connectivity of the tissue
+# (converted from the legacy input files fixed.input and fixed.boundary).
+sys = samos.System('fixed.json', messenger=msg)
 
 # The triangulation flag indicates that our particles are vertices of a mesh and we are running a cell simulation.
 # The static_boundary flag prohibits the addition of new boundary particles which is required when, for example,

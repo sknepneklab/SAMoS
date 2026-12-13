@@ -36,6 +36,11 @@ NB_MODULE(_samos, m)
   export_interactions(m);
   export_simulation(m);
 
+  m.def("check_configuration", [](const std::string& text, const std::string& source)
+        { samos::parse_configuration(text, source); },
+        "text"_a, "source"_a = "configuration",
+        "Validate a JSON configuration given as a string. Raises RuntimeError with the location of the first problem.");
+
   m.def("available", []() { return registry().available(); },
         "All registered object types (constraints, potentials, aligners, integrators, populations), keyed by category.");
 

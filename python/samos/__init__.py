@@ -5,8 +5,7 @@ The SAMoS C++ classes are exposed directly. A typical script::
     import samos
 
     msg = samos.Messenger("messages.msg")
-    box = samos.Box(30.0, 30.0, 30.0)
-    sys = samos.System("sphere.dat", box, msg)
+    sys = samos.System("sphere.json", messenger=msg)   # box, particles, bonds, ... (see samos.configuration)
     nlist = samos.NeighbourList(sys, rcut=2.4, pad=0.5)
 
     constraints = samos.Constrainer(sys)
@@ -31,6 +30,10 @@ that are Python keywords, e.g. ``{"lambda": -5.7}``). ``True`` sets a flag
 (``multi=True``), ``False``/``None`` omits the parameter, numbers are
 converted to text, so ``freq=1e3`` and ``freq=1000`` are equivalent.
 
+Initial configurations are JSON files (:mod:`samos.configuration`). Input files in the
+legacy text format are still read (``System("sphere.dat", box, msg)``) and can be
+converted with ``samos convert-input``.
+
 Legacy ``.conf`` command files can be converted with ``samos convert``
 or run directly with ``samos run`` (see :mod:`samos.legacy`).
 """
@@ -50,8 +53,10 @@ from ._samos import (
     Simulation,
     System,
     available,
+    check_configuration,
     has_cgal,
 )
+from .configuration import Configuration, convert_legacy
 
 __version__ = "0.2.0"
 
@@ -70,5 +75,8 @@ __all__ = [
     "Simulation",
     "System",
     "available",
+    "check_configuration",
+    "Configuration",
+    "convert_legacy",
     "has_cgal",
 ]

@@ -25,6 +25,7 @@ p0 < p0* ~ 3.81 and fluid for p0 > p0* at small activity. Run
 for a single simulation, or scan_p0.py to scan p0 across the transition.
 
 Output (in --outdir):
+    initial.json                    initial configuration (random cell centres)
     cells_*.vtp, cells.pvd          cell polygons with area, perimeter, shape index, stress, ...
     particles_*.vtp, particles.pvd  cell centres with the triangulation (edges and triangles)
     avm.log                         energy and other global quantities
@@ -42,9 +43,10 @@ import samos
 
 
 def initial_configuration(path, n, A0, seed):
-    """Random cell centres in a square box (random sequential addition with a minimum distance).
+    """Random cell centres in a square periodic box (random sequential addition with a minimum distance).
 
-    Returns the box size L, chosen such that the average cell area is A0.
+    The configuration is written into the JSON file `path`. Returns the box size L, chosen such
+    that the average cell area is A0.
     """
     rng = np.random.default_rng(seed)
     L = np.sqrt(n * A0)
@@ -60,10 +62,13 @@ def initial_configuration(path, n, A0, seed):
         pts.append(p)
     pts = np.asarray(pts)
     theta = rng.uniform(0.0, 2.0 * np.pi, n)
-    with open(path, "w") as f:
-        f.write("keys: id type x y z nx ny nz nvx nvy nvz area boundary\n")
-        for i, ((x, y), t) in enumerate(zip(pts, theta)):
-            f.write(f"{i} 1 {x!r} {y!r} 0.0 {np.cos(t)!r} {np.sin(t)!r} 0.0 0.0 0.0 1.0 {A0!r} 0\n")
+    conf = samos.Configuration(box=(L, L, 10.0), periodic=True,
+                               metadata={"description": "random AVM tissue", "seed": seed})
+    # All particles are cells (boundary=False marks them as part of the tissue); the cell sheet is
+    # in the xy plane (normal along z) and each cell has a self-propulsion direction n.
+    conf.add_particles(pts, n=np.column_stack([np.cos(theta), np.sin(theta)]), normal=[0.0, 0.0, 1.0],
+                       A0=A0, boundary=False)
+    conf.write(path)
     return L
 
 
@@ -76,11 +81,11 @@ def run(p0=3.9, v0=0.1, Dr=0.1, n=256, steps=20000, dt=0.01, K=1.0, gamma=1.0, A
     periodic boundaries to compute the mean square displacement.
     """
     os.makedirs(outdir, exist_ok=True)
-    datafile = os.path.join(outdir, "initial.dat")
+    datafile = os.path.join(outdir, "initial.json")
     L = initial_configuration(datafile, n, A0, seed)
 
     msg = samos.Messenger(os.path.join(outdir, "messages.msg"))
-    sys = samos.System(datafile, samos.Box(L, L, 10.0), msg, periodic=True)
+    sys = samos.System(datafile, messenger=msg)
     # Delaunay triangulation of cell centres. A square periodic box uses CGAL's periodic triangulation.
     nlist = samos.NeighbourList(sys, rcut=2.4, pad=0.5, triangulation=True)
     constraints = samos.Constrainer(sys)

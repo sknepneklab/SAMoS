@@ -163,7 +163,7 @@ void NeighbourList::build_mesh()
   {
     if (!m_system->has_boundary_neighbours())
     {
-      m_msg->msg(Messenger::INFO,"Boundary neighbours have to be defined in a tissue simulations. Please use command \"read_cell_boundary\" in the config file.");
+      m_msg->msg(Messenger::INFO,"Boundary neighbours have to be defined in tissue simulations. Add them to the JSON configuration (\"boundary_neighbours\") or, for legacy input, read them with System.read_cell_boundary.");
       throw runtime_error("Boundary neighbours not defined.");
     }
     m_contact_list.clear();

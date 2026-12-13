@@ -1,4 +1,4 @@
-"""Command line interface: ``samos run file.conf`` / ``samos convert file.conf``."""
+"""Command line interface: ``samos run file.conf`` / ``samos convert file.conf`` / ``samos convert-input ...``."""
 
 from __future__ import annotations
 
@@ -20,6 +20,14 @@ def main(argv=None) -> int:
     p_conv = sub.add_parser("convert", help="convert a legacy .conf file into a Python script")
     p_conv.add_argument("conf", type=Path)
     p_conv.add_argument("-o", "--output", type=Path, help="output file (default: stdout)")
+    p_inp = sub.add_parser("convert-input", help="convert input files in the legacy text format into a JSON configuration")
+    p_inp.add_argument("particles", type=Path, help="particle file")
+    p_inp.add_argument("--box", type=float, nargs=3, required=True, metavar=("LX", "LY", "LZ"), help="box lengths")
+    p_inp.add_argument("--periodic", action="store_true", help="periodic boundary conditions")
+    p_inp.add_argument("--bonds", type=Path, help="bond file")
+    p_inp.add_argument("--angles", type=Path, help="angle file")
+    p_inp.add_argument("--boundary", type=Path, help="boundary connectivity file of a tissue")
+    p_inp.add_argument("-o", "--output", type=Path, required=True, help="JSON configuration to write")
     p_info = sub.add_parser("info", help="list all available constraints, potentials, integrators, ...")
     del p_info
 
@@ -36,6 +44,12 @@ def main(argv=None) -> int:
             args.output.write_text(script)
         else:
             sys.stdout.write(script)
+    elif args.cmd == "convert-input":
+        from .configuration import convert_legacy
+
+        conf = convert_legacy(args.particles, args.box, args.output, periodic=args.periodic,
+                              bonds=args.bonds, angles=args.angles, boundary=args.boundary)
+        print(f"Wrote {args.output}: {conf}")
     elif args.cmd == "info":
         import samos
 

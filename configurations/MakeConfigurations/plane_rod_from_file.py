@@ -55,10 +55,10 @@ class Plane:
     min_x, max_x = np.min(data[:,0]), np.max(data[:,0])
     min_y, max_y = np.min(data[:,1]), np.max(data[:,1])
     self.Lx, self.Ly = max_x - min_x, max_y - min_y
-    print "Lx = ", self.Lx
-    print "Ly = ", self.Ly
+    print("Lx = ", self.Lx)
+    print("Ly = ", self.Ly)
     self.N = data.shape[0]
-    self.particles = [Particle(i) for i in xrange(self.N)]
+    self.particles = [Particle(i) for i in range(self.N)]
     for i in range(self.N):
       x, y, nx, ny = data[i]
       self.particles[i].r = [x-0.5*self.Lx,y-0.5*self.Ly,0.0]
@@ -71,15 +71,15 @@ class Plane:
       p.v = [vav*cos(phi),vav*sin(phi),0.0]
   
   def set_radius(self,radii):
-    for i in xrange(len(radii)):
+    for i in range(len(radii)):
       self.particles[i].R = radii[i]
   
   def set_type(self,types):
-    for i in xrange(len(types)):
+    for i in range(len(types)):
       self.particles[i].tp = types[i]
   
   def set_lens(self,lens):
-    for i in xrange(len(lens)):
+    for i in range(len(lens)):
       self.particles[i].l = lens[i]
   
   def write(self,outfile):
@@ -87,7 +87,7 @@ class Plane:
     out = open(outfile,'w')
     out.write('# Total of %d particles\n' % len(self.particles))
     out.write('# Generated on : %s\n' % str(gentime))
-    out.write('# id  type radius  x   y   z   vx   vy   vz   nx   ny   nz  omega l\n')
+    out.write('# id  type radius  x   y   z   vx   vy   vz   nx   ny   nz  omega length\n')
     for p in self.particles:
       x, y, z = p.r
       vx, vy, vz = p.v
@@ -97,25 +97,25 @@ class Plane:
     
 parser = argparse.ArgumentParser()
 parser.add_argument("-i", "--input", type=str, help="inout file name")
-parser.add_argument("-o", "--output", type=str, default='out.dat', help="output file")
+parser.add_argument("-o", "--output", type=str, default='out.json', help="output file (.json: JSON configuration, otherwise legacy text format)")
 parser.add_argument("-v", "--vavr", type=float, default=1.0, help="average velocity")
 parser.add_argument("-p", "--phi", type=float, default=0.5, help="packing fraction")
 parser.add_argument("-l", "--laspect",  type=float, default=4.0, help="aspect ratio")
 args = parser.parse_args()
 
 
-print
-print "\tActive Particles on Curved Spaces (APCS)"
-print "\tBuilding of a random flat configuration (xy plane)"
-print 
-print "\tRastko Sknepnek"
-print "\tUniversity of Dundee"
-print "\t(c) 2013, 2014, 2015"
-print "\t----------------------------------------------"
-print 
-print "\tinput file : ", args.input
-print "\tAverage velocity : ", args.vavr
-print "\tOutput file : ", args.output
+print()
+print("\tActive Particles on Curved Spaces (APCS)")
+print("\tBuilding of a random flat configuration (xy plane)")
+print()
+print("\tRastko Sknepnek")
+print("\tUniversity of Dundee")
+print("\t(c) 2013, 2014, 2015")
+print("\t----------------------------------------------")
+print()
+print("\tinput file : ", args.input)
+print("\tAverage velocity : ", args.vavr)
+print("\tOutput file : ", args.output)
 start = datetime.now()
 
 random_orinet = True
@@ -125,27 +125,32 @@ random_orinet = True
 p = Plane(args.input, args.vavr)
 # unscaled particle area based on the aspect ratio -- rescale for proper packing fraction
 part_area = 1.0*(2.0*(args.laspect-1.0) + pi)
-print part_area
+print(part_area)
 part_real = p.Lx*p.Ly*args.phi/p.N
-print part_real
+print(part_real)
 rescale=np.sqrt(part_real/part_area)
-print rescale
+print(rescale)
 radii = []
 types = []
 lens = []
-for i in xrange(len(p.particles)):
+for i in range(len(p.particles)):
     radii.append(rescale)
     types.append(1)
     lens.append(rescale*2.0*args.laspect)
 p.set_radius(radii)
 p.set_type(types)
 p.set_lens(lens)
-p.write(args.output)
+if args.output.endswith('.json'):
+  # JSON configuration; the box is the smallest box that contains all particles
+  write_json(args.output, p.particles,
+             metadata=dict(vars(args), generator='plane_rod_from_file.py', Lx=float(p.Lx), Ly=float(p.Ly)))
+else:
+  p.write(args.output)
 
 end = datetime.now()
 
 total = end - start
 
-print 
-print "  *** Completed in ", total.total_seconds(), " seconds *** "
-print
+print()
+print("  *** Completed in ", total.total_seconds(), " seconds *** ")
+print()

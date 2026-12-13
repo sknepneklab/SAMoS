@@ -154,6 +154,8 @@ private:
   void dump_boundary();
   //! Dump AJM (dump dual lattice that can be used as input for tissue simulation with Active Junction Model)
   void dump_ajm(int);
+  //! Dump the configuration into a JSON file (can be used to restart a simulation)
+  void dump_json(int);
   //! Dump VTP (VTK XML PolyData) files
   void dump_vtp(int);
   //! Fill a VTP data set with particles (and optionally bonds and the mesh)

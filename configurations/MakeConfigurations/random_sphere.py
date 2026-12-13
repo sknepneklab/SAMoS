@@ -85,11 +85,11 @@ class Sphere:
       p.n = n
  
   def set_lens(self,lens):
-    for i in xrange(len(lens)):
+    for i in range(len(lens)):
       self.particles[i].l = lens[i]
       
   def set_particle_radius(self,radii):
-    for i in xrange(len(lens)):
+    for i in range(len(radii)):
       self.particles[i].R = radii[i]
       
   def write(self,outfile, include_len = False):
@@ -116,7 +116,7 @@ class Sphere:
 parser = argparse.ArgumentParser()
 parser.add_argument("-R", "--radius", type=float, default=10.0, help="sphere radius")
 parser.add_argument("-f", "--phi",  type=float, default=0.5, help="packing fraction")
-parser.add_argument("-o", "--output", type=str, default='out.dat', help="output file")
+parser.add_argument("-o", "--output", type=str, default='out.json', help="output file")
 parser.add_argument("-v", "--vavr", type=float, default=1.0, help="average velocity")
 parser.add_argument("-l", "--length", type=float, default=2.0, help="rod length (straight part); set to zero to get sperical particles")
 parser.add_argument("-a", "--rod_rad", type=float, default=0.5, help="rod radius")
@@ -124,27 +124,27 @@ parser.add_argument("--include_len", action="store_true", help="include rod leng
 parser.add_argument("--make_rods", action="store_true", help="make rods (otherwise make spherical particles)")
 args = parser.parse_args()
 
-print
-print "\tActive Particles on Curved Spaces (APCS)"
-print "\tBuilding of a random spherical configuration"
-print 
-print "\tRastko Sknepnek"
-print "\tUniversity of Dundee"
-print "\t(c) 2013"
-print "\t----------------------------------------------"
-print 
+print()
+print("\tActive Particles on Curved Spaces (APCS)")
+print("\tBuilding of a random spherical configuration")
+print() 
+print("\tRastko Sknepnek")
+print("\tUniversity of Dundee")
+print("\t(c) 2013")
+print("\t----------------------------------------------")
+print() 
 V = 4.0*args.radius**2*pi
 if args.make_rods:
   part_area = args.rod_rad*(2*args.length + pi*args.rod_rad)
 else:
   part_area = pi*args.rod_rad**2
 N = int(round(args.phi*V/part_area))
-print "\tRadius : ", args.radius
-print "\tPacking fraction : ", args.phi
-print "\tAverage velocity : ", args.vavr
-print "\tTotal number of particles : ", N
-print "\tOutput file : ", args.output
-print 
+print("\tRadius : ", args.radius)
+print("\tPacking fraction : ", args.phi)
+print("\tAverage velocity : ", args.vavr)
+print("\tTotal number of particles : ", N)
+print("\tOutput file : ", args.output)
+print() 
 
 start = datetime.now()
 
@@ -154,14 +154,21 @@ lens = [args.length for i in range(N)]
 radii = [args.rod_rad for i in range(N)]
 s.set_lens(lens)
 s.set_particle_radius(radii)
-s.write(args.output,args.include_len)
+if args.output.endswith('.json'):
+  if not args.include_len:
+    # as in the legacy output, rod lengths are only written with --include_len (SAMoS default length is 1)
+    for p in s.particles:
+      p.l = 1.0
+  write_json(args.output, s.particles, metadata=dict(vars(args), generator='random_sphere.py'))
+else:
+  s.write(args.output,args.include_len)
 
 end = datetime.now()
 
 total = end - start
 
-print 
-print "  *** Completed in ", total.total_seconds(), " seconds *** "
-print
+print() 
+print("  *** Completed in ", total.total_seconds(), " seconds *** ")
+print()
 
 

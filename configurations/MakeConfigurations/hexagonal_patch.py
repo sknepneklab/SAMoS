@@ -28,6 +28,8 @@ import numpy as np
 import argparse
 from random import uniform 
 
+from particle import write_json
+
 # Base class for Python particle
 
 class Particle:
@@ -40,6 +42,8 @@ class Particle:
     self.v = [0.0,0.0,0.0]
     self.f = [0.0,0.0,0.0]
     self.n = [0.0,0.0,0.0]
+    self.l = l
+    self.omega = 0.0
     self.nvx = [0.0,0.0,1.0]
     self.area = 0.0
     self.boundary = 0
@@ -110,56 +114,74 @@ class TriangularPatch:
       out.write('%d  %d  %f %f  %f  %f  %f  %f  %f  %f  %f  %f %f  %f  %f  %f %d\n' % (p.idx,p.tp,p.R,x,y,z,vx,vy,vz,nx,ny,nz,nvx,nvy,nvz,p.area,bnd))
     out.close()
 
-  def write_boundary(self, outfile):
+  def boundary_neighbours(self):
+    # pairs of neighbouring boundary particles, ordered by the polar angle
     angles = np.zeros(len(self.boundary))
     for i in range(angles.size):
       p = self.particles[self.boundary[i]]
       angles[i] = np.arctan2(p.r[1],p.r[0])
+    idxs = np.argsort(angles)
+    pairs = [(self.boundary[idxs[i]], self.boundary[idxs[i+1]]) for i in range(idxs.size-1)]
+    pairs.append((self.boundary[idxs[-1]], self.boundary[idxs[0]]))
+    return pairs
+
+  def write_boundary(self, outfile):
     with open(outfile,'w') as out:
-      idxs = np.argsort(angles)
-      for i in range(idxs.size-1):
-        out.write('{:3d} {:5d} {:5d}\n'.format(i, self.boundary[idxs[i]], self.boundary[idxs[i+1]]))
-      out.write('{:3d} {:5d} {:5d}\n'.format(idxs.size-1, self.boundary[idxs[-1]], self.boundary[idxs[0]]))
+      for i, (b1, b2) in enumerate(self.boundary_neighbours()):
+        out.write('{:3d} {:5d} {:5d}\n'.format(i, b1, b2))
+
+  def write_json(self, outfile, metadata=None):
+    # JSON configuration with the boundary flags, native areas, normals and the boundary connectivity
+    for p in self.particles:
+      p.boundary = p.idx in self.boundary
+      p.A0 = p.area
+      p.N = p.nvx
+    write_json(outfile, self.particles, boundary_neighbours=self.boundary_neighbours(), metadata=metadata)
 
 parser = argparse.ArgumentParser()
 parser.add_argument("-n", "--n", type=int, default=3, help="number of layers")
 parser.add_argument("-a", "--a",  type=float, default=1.0, help="lattice constant")
-parser.add_argument("-o", "--output", type=str, default='out.dat', help="output file")
+parser.add_argument("-o", "--output", type=str, default='out.json', help="output file (.json: JSON configuration, otherwise legacy text format)")
 parser.add_argument("-v", "--vavr", type=float, default=1.0, help="average velocity")
 parser.add_argument("-x", "--sx", type=float, default=1.0, help="scale in x direction")
 parser.add_argument("-y", "--sy", type=float, default=1.0, help="scale in y direction")
-parser.add_argument("-b", "--boundary", type=str, default=None, help="boundary particles")
+parser.add_argument("-b", "--boundary", type=str, default=None, help="boundary particles (legacy output only; a JSON output contains the boundary)")
 args = parser.parse_args()
 
-print
-print "\tSoft Active Matter on Surfaces (SAMoS)"
-print "\tBuilding a regular hexagonal patch on a plane"
-print 
-print "\tRastko Sknepnek"
-print "\tUniversity of Dundee"
-print "\t(c) 2018"
-print "\t----------------------------------------------"
-print 
-print "\tLattice constant : ", args.a
-print "\tNumber of layers : ", args.n
-print "\tAverage velocity : ", args.vavr
-print "\tOutput file : ", args.output
+print()
+print("\tSoft Active Matter on Surfaces (SAMoS)")
+print("\tBuilding a regular hexagonal patch on a plane")
+print()
+print("\tRastko Sknepnek")
+print("\tUniversity of Dundee")
+print("\t(c) 2018")
+print("\t----------------------------------------------")
+print()
+print("\tLattice constant : ", args.a)
+print("\tNumber of layers : ", args.n)
+print("\tAverage velocity : ", args.vavr)
+print("\tOutput file : ", args.output)
 if args.boundary != None:
-  print "\tBoundary file : ", args.boundary
-print 
+  print("\tBoundary file : ", args.boundary)
+print()
 
 start = datetime.now()
 
 t = TriangularPatch(args.n, args.a, args.vavr)
 t.scale(args.sx, args.sy)
-t.write(args.output)
-if args.boundary != None:
-  t.write_boundary(args.boundary)
+if args.output.endswith('.json'):
+  t.write_json(args.output, metadata=dict(vars(args), generator='hexagonal_patch.py'))
+  if args.boundary != None:
+    print("\tBoundary is stored in the JSON file; boundary file not written")
+else:
+  t.write(args.output)
+  if args.boundary != None:
+    t.write_boundary(args.boundary)
 
 end = datetime.now()
 
 total = end - start
 
-print 
-print "  *** Completed in ", total.total_seconds(), " seconds *** "
-print
+print()
+print("  *** Completed in ", total.total_seconds(), " seconds *** ")
+print()

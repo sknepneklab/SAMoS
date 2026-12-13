@@ -47,6 +47,7 @@
 #include "particle.hpp"
 #include "bond.hpp"
 #include "angle.hpp"
+#include "configuration.hpp"
 #include "box.hpp"
 #include "messenger.hpp"
 #include "group.hpp"
@@ -75,8 +76,11 @@ class System
 {
 public:
   
-  //! Construct the system 
+  //! Construct the system from an input file in the legacy (text) format
   System(const string&, MessengerPtr, BoxPtr);
+  
+  //! Construct the system from a configuration (e.g., read from a JSON file)
+  System(const samos::Configuration&, MessengerPtr, const string& source = "");
   
   ~System() { m_particles.clear(); m_bonds.clear(); m_angles.clear(); }
   
@@ -351,6 +355,27 @@ private:
   bool m_has_boundary_neighbours;       //!< If true, systems contains boundary neighbours (used in cells simulations)
   vector<vector<int> > m_molecules;     //!< List of all particles ids in a given molecule
   bool m_record_force_type;             //!< If true, for each particle record each force type that acts on it
+  
+  //! Initialise members shared by all constructors
+  System(MessengerPtr, BoxPtr);
+  
+  //! Create group "all" and, for tissues, groups "tissue", "environment", "boundary" and "internal"
+  void create_default_groups(bool);
+  
+  //! Add all particles to default groups and set up molecules
+  void populate_default_groups(bool);
+  
+  //! Make sure exclusion lists exist for all particles
+  void init_exclusions();
+  
+  //! Add a bond (and exclusions)
+  void add_bond(int, int, int, int, bool);
+  
+  //! Add an angle (and exclusions)
+  void add_angle(int, int, int, int, int, bool);
+  
+  //! Make two boundary particles neighbours along the tissue boundary
+  void add_boundary_neighbours(int, int);
    
 };
 

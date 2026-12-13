@@ -119,42 +119,45 @@ parser.add_argument("-H", "--height", type=float, default=20.0, help="cylinder h
 parser.add_argument("-A", "--amplitude", type=float, default=0.0, help="amplitude for a wavy cylinder")
 parser.add_argument("-n", "--n", type=float, default=1.0, help="number of nodes (for a wavy cylinder)")
 parser.add_argument("-f", "--phi",  type=float, default=0.5, help="packing fraction")
-parser.add_argument("-o", "--output", type=str, default='out.dat', help="output file")
+parser.add_argument("-o", "--output", type=str, default='out.json', help="output file")
 parser.add_argument("-v", "--vavr", type=float, default=1.0, help="average velocity")
 args = parser.parse_args()
 
-print
-print "\tActive Particles on Curved Spaces (APCS)"
-print "\tBuilding of a random spherical configuration"
-print 
-print "\tRastko Sknepnek"
-print "\tUniversity of Dundee"
-print "\t(c) 2013"
-print "\t----------------------------------------------"
-print 
-print "\tRadius : ", args.radius
-print "\tHeight : ", args.height
-print "\tPacking fraction : ", args.phi
-print "\tAverage velocity : ", args.vavr
-print "\tAmplitude (wavy cylinder) : ", args.amplitude
-print "\tNumber of nodes (wavy cylinder) : ", args.n
+print()
+print("\tActive Particles on Curved Spaces (APCS)")
+print("\tBuilding of a random spherical configuration")
+print() 
+print("\tRastko Sknepnek")
+print("\tUniversity of Dundee")
+print("\t(c) 2013")
+print("\t----------------------------------------------")
+print() 
+print("\tRadius : ", args.radius)
+print("\tHeight : ", args.height)
+print("\tPacking fraction : ", args.phi)
+print("\tAverage velocity : ", args.vavr)
+print("\tAmplitude (wavy cylinder) : ", args.amplitude)
+print("\tNumber of nodes (wavy cylinder) : ", args.n)
 N=int(round(2.0*args.radius*args.height*args.phi))
-print "\tTotal number of particles : ", N
-print "\tOutput file : ", args.output
-print 
+print("\tTotal number of particles : ", N)
+print("\tOutput file : ", args.output)
+print() 
 
 start = datetime.now()
 
 
 c = Cylinder(args.radius, args.height, N, args.vavr, args.amplitude, args.n)
-c.write(args.output)
+if args.output.endswith('.json'):
+  write_json(args.output, c.particles, metadata=dict(vars(args), generator='random_cylinder.py'))
+else:
+  c.write(args.output)
 
 end = datetime.now()
 
 total = end - start
 
-print 
-print "  *** Completed in ", total.total_seconds(), " seconds *** "
-print
+print() 
+print("  *** Completed in ", total.total_seconds(), " seconds *** ")
+print()
 
 

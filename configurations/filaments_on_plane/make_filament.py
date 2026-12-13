@@ -44,18 +44,18 @@ parser.add_argument("-a", "--len", type=float, default=1.0, help="bonds length")
 parser.add_argument("-o", "--output", type=str, default='poly.xyz', help="output file")
 args = parser.parse_args()
 
-print
-print "\tSoft Active Matter on Surfaces (SAMoS)"
-print "\tBuilding of single polymer on plane"
-print 
-print "\tRastko Sknepnek"
-print "\tUniversity of Dundee"
-print "\t(c) 2016"
-print "\t----------------------------------------------"
-print 
-print "\tNumber of beads : ", args.N
-print "\tOutput file : ", args.output
-print 
+print()
+print("\tSoft Active Matter on Surfaces (SAMoS)")
+print("\tBuilding of single polymer on plane")
+print()
+print("\tRastko Sknepnek")
+print("\tUniversity of Dundee")
+print("\t(c) 2016")
+print("\t----------------------------------------------")
+print()
+print("\tNumber of beads : ", args.N)
+print("\tOutput file : ", args.output)
+print()
 
 start = datetime.now()
 
@@ -79,9 +79,9 @@ end = datetime.now()
 
 total = end - start
 
-print 
-print "  *** Completed in ", total.total_seconds(), " seconds *** "
-print
+print()
+print("  *** Completed in ", total.total_seconds(), " seconds *** ")
+print()
 
 
 

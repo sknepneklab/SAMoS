@@ -77,6 +77,7 @@ Dump::Dump(SystemPtr sys, MessengerPtr msg, NeighbourListPtr nlist, const string
   m_type_ext["vtp"] = "vtp";
   m_type_ext["boundary"] = "boundary";
   m_type_ext["ajm"] = "ajm";
+  m_type_ext["json"] = "json";
   
   string fname = filename;
   
@@ -151,10 +152,15 @@ Dump::Dump(SystemPtr sys, MessengerPtr msg, NeighbourListPtr nlist, const string
   }
   else
     m_msg->write_config("dump."+fname+".compress","false");  
-  if (m_type == "vtp" && m_compress)
+  if ((m_type == "vtp" || m_type == "json") && m_compress)
   {
-    m_msg->msg(Messenger::ERROR,"VTP output cannot be compressed.");
-    throw runtime_error("VTP output cannot be compressed.");
+    m_msg->msg(Messenger::ERROR,m_type+" output cannot be compressed.");
+    throw runtime_error(m_type+" output cannot be compressed.");
+  }
+  if (m_type == "json" && params.find("group") != params.end() && params["group"] != "all")
+  {
+    m_msg->msg(Messenger::ERROR,"JSON configurations contain the whole system. Groups are not supported.");
+    throw runtime_error("Groups are not supported for JSON output.");
   }
   if (m_type == "vtp")
   {
@@ -162,6 +168,12 @@ Dump::Dump(SystemPtr sys, MessengerPtr msg, NeighbourListPtr nlist, const string
     m_msg->msg(Messenger::INFO,"Each VTP snapshot will be stored in a separate file. Snapshots are collected in "+m_directory+"/"+m_file_name+".pvd.");
     m_multi_print = true;
     m_pvd = std::make_shared<samos::PvdWriter>(m_directory+"/"+m_file_name+".pvd");
+  }
+  else if (m_type == "json")
+  {
+    // Each JSON configuration is a separate (complete) file
+    m_msg->msg(Messenger::INFO,"Each JSON configuration will be stored in a separate file.");
+    m_multi_print = true;
   }
   else if (params.find("multi") == params.end())
   {
@@ -364,18 +376,19 @@ void Dump::dump(int step)
   if (m_multi_print)
   {
     string file_name = m_directory+"/"+m_file_name+"_"+lexical_cast<string>(format("%010d") % (step+m_time_step_offset))+"."+m_ext;
+    bool own_file = (m_ext != "vtp" && m_ext != "ajm" && m_ext != "json");   // these formats write their own files
     if (m_compress)
     {
       file_name += ".gz";
-      if (m_ext != "vtp" && m_ext != "ajm")
+      if (own_file)
         m_file.open(file_name.c_str(),std::ios_base::out | std::ios_base::binary);
     }
     else
     {  
-      if (m_ext != "vtp" && m_ext != "ajm")
+      if (own_file)
         m_file.open(file_name.c_str()); 
     }
-    if (m_ext != "vtp" && m_ext != "ajm")
+    if (own_file)
       m_out.push(m_file);
   }
   
@@ -409,9 +422,11 @@ void Dump::dump(int step)
     this->dump_ajm(step);
   else if (m_type == "vtp")
     this->dump_vtp(step);
+  else if (m_type == "json")
+    this->dump_json(step);
   
   if (m_multi_print)
-    if (m_ext != "vtp" && m_ext != "ajm")
+    if (m_ext != "vtp" && m_ext != "ajm" && m_ext != "json")
     {
       m_out.pop();
       m_file.close();
@@ -1106,6 +1121,28 @@ void Dump::dump_ajm(int step)
     file.open(json_file_name);
     file << result;
     file.close();
+  }
+}
+
+/*! Dump the whole system as a JSON configuration (see configuration.hpp). 
+ *  The file can be used as the initial configuration of a new simulation (restart).
+ *  The time step and the simulation time are stored as metadata.
+ *  \param step current time step
+*/
+void Dump::dump_json(int step)
+{
+  int s = step + m_time_step_offset;
+  string file_name = m_directory+"/"+m_file_name+"_"+lexical_cast<string>(format("%010d") % s)+".json";
+  string metadata = "{\"generator\": \"SAMoS\", \"step\": " + lexical_cast<string>(s) + 
+                    ", \"time\": " + lexical_cast<string>(s*m_system->get_integrator_step()) + "}";
+  try
+  {
+    samos::write_configuration(*m_system, file_name, metadata);
+  }
+  catch (runtime_error& e)
+  {
+    m_msg->msg(Messenger::ERROR,string("JSON output: ")+e.what());
+    throw;
   }
 }
 
