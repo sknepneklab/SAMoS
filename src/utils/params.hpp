@@ -40,4 +40,29 @@
 
 typedef std::map<std::string, std::string> pairs_type;  //!< Holds (key,value) pairs
 
+#include <stdexcept>
+#include <vector>
+
+/*! Parse a parameter that holds n numbers (separated by spaces or commas, e.g. "1.0 2.0 inf",
+ *  as passed from Python lists). 
+ *  \param value parameter value
+ *  \param n expected number of values
+ *  \param name parameter name (for error messages)
+ */
+inline std::vector<double> parse_numbers(const std::string& value, std::size_t n, const std::string& name)
+{
+  std::string s = value;
+  for (char& c : s) if (c == ',' || c == '[' || c == ']' || c == '(' || c == ')') c = ' ';
+  std::vector<double> out;
+  for (const std::string& token : samos::split_line(s))
+  {
+    if (token.empty()) continue;
+    try { out.push_back(samos::lexical_cast<double>(token)); }
+    catch (std::exception&) { throw std::runtime_error("Parameter " + name + ": '" + token + "' is not a number."); }
+  }
+  if (out.size() != n)
+    throw std::runtime_error("Parameter " + name + " needs " + std::to_string(n) + " values, got " + std::to_string(out.size()) + ".");
+  return out;
+}
+
 #endif

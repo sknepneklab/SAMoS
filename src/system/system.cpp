@@ -399,6 +399,10 @@ System::System(const string& input_filename, MessengerPtr msg, BoxPtr box) : Sys
   m_msg->write_config("system.n_particles",lexical_cast<string>(m_particles.size()));
   inp.close();
   
+  // Orientation of the body frame (used by rigid particles, e.g. ellipsoids): body x axis along the director
+  for (Particle& p : m_particles)
+    p.orientation_from_director();
+  
   this->create_default_groups(has_boundary);
   this->populate_default_groups(has_boundary);
   

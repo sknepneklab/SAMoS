@@ -73,6 +73,7 @@ void PopulationDensity::divide(int t)
       {
         cout << " dividing particle of type " << p.get_type() << endl;
         Particle p_new(m_system->size(), p.get_type(), p.get_radius());
+        p_new.inherit_body(p);   // shape and orientation of rigid particles
         p_new.x = p.x + m_alpha*m_split_distance*p.get_radius()*p.nx;
         p_new.y = p.y + m_alpha*m_split_distance*p.get_radius()*p.ny;
         p_new.z = p.z + m_alpha*m_split_distance*p.get_radius()*p.nz;

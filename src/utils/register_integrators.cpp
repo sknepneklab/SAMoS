@@ -45,6 +45,8 @@ void register_integrators(IntegratorMap& integrators)
   integrators["brownian_rod"] = factory<IntegratorBrownianRodPtr>();
   // Register Brownian dynamics integrator for particle position with the integrators class factory
   integrators["brownian_pos"] = factory<IntegratorBrownianPosPtr>();
+  integrators["brownian_sphere"] = factory<IntegratorBrownianSpherePtr>();
+  integrators["brownian_asphere"] = factory<IntegratorBrownianAspherePtr>();
   // Register Brownian dynamics integrator for alignment with the integrators class factory
   integrators["brownian_align"] = factory<IntegratorBrownianAlignPtr>();
   // Register Langevin dynamics integrator for particle positions with the integrators class factory

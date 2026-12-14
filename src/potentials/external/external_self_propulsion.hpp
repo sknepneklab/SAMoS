@@ -31,12 +31,25 @@
 #define __EXTERNAL_SELF_PROPULSION_HPP__
 
 #include "external_potential.hpp"
+#include "rng.hpp"
+
+using std::make_shared;
 
 
 /*! ExternalSelfPropulsion handles active motion
  *  where each particle receives a force equal to
  *  \f$ \vec F_i = \alpha \vec n_i \f$, where \f$ \alpha \f$ 
  *  is the activity and \f$ \vec n_i \f$ is the director (polarisation). 
+ *
+ *  With parameter axis (x, y or z), the force is along that axis of the body frame of the particle
+ *  (given by its orientation quaternion, e.g. the long axis of an ellipsoid) instead of the director.
+ *
+ *  Activity is polar by default. With the flag nematic, the direction of the active force is reversed
+ *  at random with rate 1/tau (probability dt/tau per time step; parameters tau and seed). The 
+ *  reversal rotates the particle by pi about a perpendicular axis (body z for axes x and y, body x 
+ *  for axis z; the same for a director along a body axis; otherwise the normal of the particle if 
+ *  it is perpendicular to the director, or any axis perpendicular to the director). Such rotations leave ellipsoids (and their interactions) unchanged but reverse the 
+ *  director, so the direction of the active force is always visible in the output.
  *  \note This is not a potential, but to avoid code bloating we place it
  *  in the same class structure as regular external potential.
 */
@@ -50,6 +63,50 @@ public:
   //! \param param Contains information about all parameters (gravity strength)
   ExternalSelfPropulsion(SystemPtr sys, MessengerPtr msg, pairs_type& param) : ExternalPotential(sys, msg, param)  
   {
+    for (pairs_type::iterator it = param.begin(); it != param.end(); it++)
+      if (it->first != "alpha" && it->first != "axis" && it->first != "nematic" && it->first != "tau" && it->first != "seed" && it->first != "exclude_boundary")
+      {
+        m_msg->msg(Messenger::ERROR,"Parameter \""+it->first+"\" is not a valid parameter for self propulsion.");
+        throw runtime_error("Unknown parameter \""+it->first+"\" in self propulsion.");
+      }
+    m_axis = -1;
+    if (param.find("axis") != param.end())
+    {
+      string axis = param["axis"];
+      if (axis == "x") m_axis = 0;
+      else if (axis == "y") m_axis = 1;
+      else if (axis == "z") m_axis = 2;
+      else if (axis != "director")
+      {
+        m_msg->msg(Messenger::ERROR,"Self propulsion. Axis has to be x, y, z (body axes) or director. Got "+axis+".");
+        throw runtime_error("Unknown axis \""+axis+"\" in self propulsion.");
+      }
+      m_msg->msg(Messenger::INFO,"Self propulsion along the "+axis+(m_axis >= 0 ? " body axis." : "."));
+      m_msg->write_config("potential.external.self_propulsion.axis",axis);
+    }
+    m_nematic = (param.find("nematic") != param.end());
+    m_last_step = -1;
+    if (m_nematic)
+    {
+      if (param.find("tau") == param.end())
+      {
+        m_msg->msg(Messenger::ERROR,"Self propulsion. Nematic activity needs the mean time between reversals (tau).");
+        throw runtime_error("Missing parameter tau for nematic self propulsion.");
+      }
+      m_tau = lexical_cast<double>(param["tau"]);
+      if (!(m_tau > 0.0))
+        throw runtime_error("Self propulsion: tau has to be positive.");
+      int seed = (param.find("seed") != param.end()) ? lexical_cast<int>(param["seed"]) : 0;
+      if (param.find("seed") == param.end())
+        m_msg->msg(Messenger::WARNING,"Self propulsion. No random number generator seed specified for nematic reversals. Using default 0.");
+      m_rng = make_shared<RNG>(seed);
+      m_msg->msg(Messenger::INFO,"Nematic self propulsion. The active force is reversed with rate 1/tau, tau = "+param["tau"]+".");
+      m_msg->write_config("potential.external.self_propulsion.nematic","true");
+      m_msg->write_config("potential.external.self_propulsion.tau",lexical_cast<string>(m_tau));
+      m_msg->write_config("potential.external.self_propulsion.seed",lexical_cast<string>(seed));
+    }
+    else if (param.find("tau") != param.end())
+      throw runtime_error("Self propulsion: tau is used only with nematic activity.");
     if (param.find("alpha") == param.end())
     {
       m_msg->msg(Messenger::WARNING,"No activity specified for self propulsion. Setting it to 1.");
@@ -103,6 +160,14 @@ public:
 private:
        
   double m_alpha;    //!< activity
+  int m_axis;        //!< Body axis of the active force (0, 1, 2) or -1 for the director
+  bool m_nematic;    //!< Nematic activity (random reversals of the direction)
+  double m_tau;      //!< Mean time between reversals (nematic activity)
+  RNGPtr m_rng;      //!< Random number generator for reversals
+  int m_last_step;   //!< Last time step in which reversals were done (they are done once per time step)
+  
+  //! Reverse the direction of the active force of particle p
+  void reverse(Particle& p);
   
 };
 

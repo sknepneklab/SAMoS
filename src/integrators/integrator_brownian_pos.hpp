@@ -56,14 +56,30 @@ public:
   IntegratorBrownianPos(SystemPtr sys, MessengerPtr msg, PotentialPtr pot, AlignerPtr align, NeighbourListPtr nlist,  ConstrainerPtr cons, ValuePtr temp, pairs_type& param) : Integrator(sys, msg, pot, align, nlist, cons, temp, param)
   { 
     m_known_params.push_back("mu");
+    m_known_params.push_back("gamma_t");
     m_known_params.push_back("seed");
+    m_known_params.push_back("temperature");
+    m_known_params.push_back("rng");
     string param_test = this->params_ok(param);
     if (param_test != "")
     {
       m_msg->msg(Messenger::ERROR,"Parameter \""+param_test+"\" is not a valid parameter for brownian_pos integrator.");
       throw runtime_error("Unknown parameter \""+param_test+"\" in brownian_pos integrator.");
     }
-    if (param.find("mu") == param.end())
+    if (param.find("mu") != param.end() && param.find("gamma_t") != param.end())
+    {
+      m_msg->msg(Messenger::ERROR,"Brownian dynamics integrator for particle position. Give either mobility (mu) or friction (gamma_t), not both.");
+      throw runtime_error("Both mu and gamma_t given in brownian_pos integrator.");
+    }
+    if (param.find("gamma_t") != param.end())
+    {
+      double gamma_t = lexical_cast<double>(param["gamma_t"]);
+      if (!(gamma_t > 0.0))
+        throw runtime_error("brownian_pos integrator: gamma_t has to be positive.");
+      m_msg->msg(Messenger::INFO,"Brownian dynamics integrator for particle position. Setting friction to "+param["gamma_t"]+" (mobility 1/gamma_t).");
+      m_mu = 1.0/gamma_t;
+    }
+    else if (param.find("mu") == param.end())
     {
       m_msg->msg(Messenger::WARNING,"Brownian dynamics integrator for particle position. Mobility not set. Using default value 1.");
       m_mu = 1.0;
@@ -74,6 +90,27 @@ public:
       m_mu = lexical_cast<double>(param["mu"]);
     }
     m_msg->write_config("integrator.brownian_pos.mu",lexical_cast<string>(m_mu));
+    m_constant_temp = (param.find("temperature") != param.end());
+    if (m_constant_temp)
+    {
+      m_temperature = lexical_cast<double>(param["temperature"]);
+      if (m_temperature < 0.0)
+        throw runtime_error("brownian_pos integrator: temperature cannot be negative.");
+      m_msg->msg(Messenger::INFO,"Brownian dynamics integrator for particle position. Temperature set to "+param["temperature"]+".");
+      m_msg->write_config("integrator.brownian_pos.temperature",param["temperature"]);
+    }
+    // Distribution of the noise (gaussian by default; uniform as in fix brownian of LAMMPS; none)
+    m_rng_type = "gaussian";
+    if (param.find("rng") != param.end())
+    {
+      m_rng_type = param["rng"];
+      if (m_rng_type != "gaussian" && m_rng_type != "uniform" && m_rng_type != "none")
+      {
+        m_msg->msg(Messenger::ERROR,"Brownian dynamics integrator for particle position. Unknown rng "+m_rng_type+". Use gaussian, uniform or none.");
+        throw runtime_error("Unknown rng \""+m_rng_type+"\" in brownian_pos integrator.");
+      }
+    }
+    m_msg->write_config("integrator.brownian_pos.rng",m_rng_type);
     if (param.find("seed") == param.end())
     {
       m_msg->msg(Messenger::WARNING,"Brownian dynamics integrator for particle position. No random number generator seed specified. Using default 0.");
@@ -96,6 +133,17 @@ private:
   
   RNGPtr  m_rng;          //!< Random number generator 
   double  m_mu;           //!< Mobility 
+  bool m_constant_temp = false;   //!< Temperature given with parameter temperature
+  double m_temperature = 0.0;     //!< Temperature (if constant)
+  string m_rng_type;              //!< Distribution of the noise (gaussian, uniform or none)
+  
+  //! Random number with zero mean and unit variance
+  double noise()
+  {
+    if (m_rng_type == "uniform") return sqrt(12.0)*(m_rng->drnd() - 0.5);
+    if (m_rng_type == "none") return 0.0;
+    return m_rng->gauss_rng(1.0);
+  }
   
 };
 

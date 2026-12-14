@@ -61,6 +61,8 @@ _PARTICLE_FIELDS = {
     "age": "float",
     "boundary": "bool",
     "in_tissue": "bool",
+    "shape": "vec",      # semi-axes (a, b, c) of an ellipsoid along its body axes x, y, z
+    "q": "quat",         # orientation of the body frame: unit quaternion (w, x, y, z)
 }
 
 
@@ -168,7 +170,16 @@ class Configuration:
             if value is None:
                 continue
             kind = _PARTICLE_FIELDS[name]
-            if kind in ("vec", "ivec"):
+            if kind == "quat":
+                q = np.asarray(value, dtype=float)
+                q = np.broadcast_to(q, (n, 4)) if q.ndim == 1 else q
+                if q.shape != (n, 4) or not np.all(np.isfinite(q)):
+                    raise ValueError(f"q: expected {n} quaternions (w, x, y, z), got an array of shape {np.shape(value)}")
+                norm = np.linalg.norm(q, axis=1)
+                if np.any(norm < 1e-8):
+                    raise ValueError("q: quaternions cannot have zero length")
+                columns[name] = (q / norm[:, None]).tolist()
+            elif kind in ("vec", "ivec"):
                 columns[name] = _vectors(value, n, name, integer=(kind == "ivec")).tolist()
             else:
                 columns[name] = _scalars(value, n, name, kind)

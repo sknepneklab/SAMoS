@@ -37,7 +37,7 @@
 void IntegratorBrownianPos::integrate()
 {
   int N = m_system->get_group(m_group_name)->get_size();
-  double T = m_temp->get_val(m_system->get_run_step());
+  double T = m_constant_temp ? m_temperature : m_temp->get_val(m_system->get_run_step());
   double B = sqrt(2.0*m_mu*T);
   double sqrt_dt = sqrt(m_dt);
   double fr_x = 0.0, fr_y = 0.0, fr_z = 0.0;  // Random part of the force
@@ -65,9 +65,9 @@ void IntegratorBrownianPos::integrate()
     // Check is non-zero T and if non-zero add stochastic part
     if (T > 0.0)
     {
-      fr_x = B*m_rng->gauss_rng(1.0);
-      fr_y = B*m_rng->gauss_rng(1.0);
-      fr_z = B*m_rng->gauss_rng(1.0);
+      fr_x = B*this->noise();
+      fr_y = B*this->noise();
+      fr_z = B*this->noise();
       p.vx += fr_x; 
       p.vy += fr_y;
       p.vz += fr_z;  

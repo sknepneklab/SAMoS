@@ -36,6 +36,7 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
 #include "samos.hpp"
@@ -60,6 +61,23 @@ inline bool param_to_string(nb::handle value, std::string& out)
   {
     out = nb::cast<std::string>(value);
     return true;
+  }
+  if (PyList_Check(value.ptr()) || PyTuple_Check(value.ptr()) || nb::hasattr(value, "tolist"))
+  {
+    // Sequences (e.g., friction eigenvalues [1.0, 2.0, inf]) are passed as space separated values
+    nb::object seq = nb::hasattr(value, "tolist") ? value.attr("tolist")() : nb::borrow(value);
+    if (PyList_Check(seq.ptr()) || PyTuple_Check(seq.ptr()))
+    {
+      out = "";
+      for (nb::handle item : seq)
+      {
+        std::string s;
+        if (!param_to_string(item, s) || s.empty())
+          throw nb::value_error("Sequence parameters can only contain numbers or strings.");
+        out += (out.empty() ? "" : " ") + s;
+      }
+      return true;
+    }
   }
   if (PyIndex_Check(value.ptr()))  // int and numpy integers
   {

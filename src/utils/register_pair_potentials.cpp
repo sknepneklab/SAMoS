@@ -33,6 +33,7 @@ void register_pair_potentials(PairPotentialMap& pair_potentials)
 {
   // Register Lennard-Jones pair potential with the pair potentials class factory
   pair_potentials["lj"] = factory<PairLJPotentialPtr>();
+  pair_potentials["gay_berne"] = factory<PairGayBernePotentialPtr>();
   // Register Coulomb pair potential with the pair potentials class factory
   pair_potentials["coulomb"] = factory<PairCoulombPotentialPtr>();
   // Register soft pair potential with the pair potentials class factory

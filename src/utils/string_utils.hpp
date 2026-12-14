@@ -61,7 +61,9 @@ namespace detail
   inline std::string float_to_string(double v)
   {
     char buf[64];
-    if (v == static_cast<double>(static_cast<long long>(v)) && v > -1e15 && v < 1e15)
+    if (std::isnan(v)) return "nan";
+    if (std::isinf(v)) return v > 0 ? "inf" : "-inf";
+    if (v > -1e15 && v < 1e15 && v == static_cast<double>(static_cast<long long>(v)))
     {
       std::snprintf(buf, sizeof(buf), "%.0f", v);   // integral values: no exponent, no decimals
       return std::string(buf);

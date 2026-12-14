@@ -242,7 +242,7 @@ namespace
       const json& x = records[position[id]];
       const std::string p_path = at(path, position[id]);
       check_keys(x, {"id", "type", "r", "radius", "v", "n", "normal", "omega", "length", "image", "parent",
-                     "mass", "molecule", "A0", "default_A0", "age", "boundary", "in_tissue"}, p_path);
+                     "mass", "molecule", "A0", "default_A0", "age", "boundary", "in_tissue", "q", "shape"}, p_path);
       int type = opt_integer(x, "type", 1, p_path);
       if (type < 1)
         fail(at(p_path, "type"), "particle types have to be positive integers");
@@ -262,6 +262,33 @@ namespace
       p.vx = v[0];  p.vy = v[1];  p.vz = v[2];
       std::vector<double> n = opt_vector3(x, "n", {1.0, 0.0, 0.0}, p_path);
       p.nx = n[0];  p.ny = n[1];  p.nz = n[2];
+      // Orientation of rigid particles: quaternion (scalar first). Without it, the body x axis is along n.
+      if (x.contains("q"))
+      {
+        const json& qj = x.at("q");
+        const std::string q_path = at(p_path, "q");
+        if (!qj.is_array() || qj.size() != 4)
+          fail(q_path, "expected an array of four numbers (quaternion w, x, y, z)");
+        samos::Quaternion q(number(qj[0], at(q_path, 0)), number(qj[1], at(q_path, 1)), number(qj[2], at(q_path, 2)), number(qj[3], at(q_path, 3)));
+        if (q.norm() < 1e-8)
+          fail(q_path, "quaternion has zero length");
+        p.q = q.normalised();
+        if (!x.contains("n"))
+        {
+          double ex[3] = {1.0, 0.0, 0.0};
+          p.director_from_orientation(ex);
+        }
+      }
+      else
+        p.orientation_from_director();
+      if (x.contains("shape"))
+      {
+        std::vector<double> sh = vector3(x.at("shape"), at(p_path, "shape"));
+        for (int c = 0; c < 3; c++)
+          if (sh[c] <= 0.0)
+            fail(at(at(p_path, "shape"), c), "semi-axes have to be positive");
+        p.set_shape(sh[0], sh[1], sh[2]);
+      }
       std::vector<double> N = opt_vector3(x, "normal", {0.0, 0.0, 0.0}, p_path);
       p.Nx = N[0];  p.Ny = N[1];  p.Nz = N[2];
       p.omega = opt_number(x, "omega", 0.0, p_path);
@@ -527,6 +554,13 @@ std::string configuration_json(System& sys, const std::string& metadata)
     if (p.get_A0() != p.A0)
       x["default_A0"] = p.get_A0();
     x["age"] = p.age;
+    if (p.is_ellipsoid())
+    {
+      double a, b, c;
+      p.get_shape(a, b, c);
+      x["shape"] = {a, b, c};
+      x["q"] = {p.q.w, p.q.x, p.q.y, p.q.z};
+    }
     if (tissue)
     {
       x["boundary"] = p.boundary;

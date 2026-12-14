@@ -84,6 +84,10 @@ tissues) is a single JSON file:
   * `molecule`: either all particles have it or none does. Ids are 0, ..., M-1; by default each
     particle is a molecule.
   * native area `A0` (π radius²) and `default_A0` (A0), for tissues.
+  * orientation `q` (unit quaternion [w, x, y, z] that rotates the body frame into the box frame;
+    by default the shortest rotation that takes the x axis into `n`; if `q` is given without `n`,
+    the director is the body x axis) and `shape` (semi-axes [a, b, c] along the body x, y and z
+    axes, which makes the particle an ellipsoid; see section 8).
   * `boundary` and `in_tissue` (tissues): a particle with `boundary` is part of the tissue unless
     `in_tissue` is false. If any particle has one of them, the groups `tissue`, `environment`,
     `boundary` and `internal` are created.
@@ -220,7 +224,54 @@ these files itself; the VTK library is not needed. Open the `.pvd` file in ParaV
 * `dual=True`: cells as polygons with Id, Type, Area, Perimeter, ShapeIndex, NativeArea, Centre,
   Velocity, Force, Director and Stress. `dual_boundary=True` also includes boundary cells.
 
-## 8. SOURCE DIRECTORY STRUCTURE
+## 8. Ellipsoids and Brownian dynamics of rigid bodies
+
+Particles carry an orientation (quaternion `q`, body frame to box frame); a particle with `shape`
+is an ellipsoid with these semi-axes along its body axes. The integrators, potential and activity
+below follow `fix brownian`, `fix brownian/sphere`, `fix brownian/asphere` and
+`pair_style gayberne` of LAMMPS.
+
+**Integrators** (overdamped, dr = F/γt dt + sqrt(2 T dt/γt) ξ, and rotations by
+φ = τ/γr dt + sqrt(2 T_rot dt/γr) η):
+
+* `brownian_pos`: positions only (LAMMPS `brownian`), with `gamma_t` (or its inverse `mu`).
+* `brownian_sphere`: positions and rotations with `gamma_t` and `gamma_r`; the director rotates
+  with the particle.
+* `brownian_asphere`: friction along the body axes `gamma_t_eigen` and `gamma_r_eigen` (three
+  values each, `inf` freezes motion along/about that axis; for particles in the xy plane use
+  `gamma_t_eigen=[gx, gy, inf]`, `gamma_r_eigen=[inf, inf, gr]`). The director is the body vector
+  `dipole` ([1, 0, 0]) in the box frame.
+
+Common parameters: `seed`, `temperature`, `rotation_temp` (temperature of rotations; default
+`temperature`), `rng` (`uniform`, the default of `brownian_sphere`/`brownian_asphere`, `gaussian`,
+the default of `brownian_pos`, or `none`), `rotation_style` (`geometric`, exact rotation, or
+`projection`, LAMMPS style first-order update) and `planar_rotation` (rotations about z only).
+Constraints (e.g. `plane`, `sphere`) act on the director; the orientation follows it.
+
+**Gay-Berne potential** (`pot.add_pair("gay_berne", nlist, ...)`): `epsilon`, `sigma`, `rcut`,
+`gamma` (1), `upsilon` (1), `mu` (2) and relative well depths `epsilon_a`, `epsilon_b`, `epsilon_c`
+for contacts along the body x, y and z axes (all types, or per type with
+`pot.set_pair_type_params("gay_berne", type=1, epsilon_a=0.2)`); `set_pair_params` sets
+`epsilon`, `sigma` and `rcut` for pairs of types. It gives forces and torques (`sys.torques`).
+Two spheres interact with Lennard-Jones (shifted with `shifted=True`). Note that the semi-axes are
+given in `shape`, while LAMMPS uses diameters.
+
+**Activity** (`pot.add_external("self_propulsion", alpha=..., ...)`): the force α n is along the
+director, or along a body axis with `axis="x"` (`"y"`, `"z"`). It is polar by default; with
+`nematic=True, tau=..., seed=...` its direction is reversed at random with rate 1/τ (a rotation by
+π about a perpendicular body axis, which keeps the shape of the particle and reverses the
+director).
+
+**VTP output**: when there are ellipsoids, the particle VTP files contain `Orientation`,
+`Semiaxes` and `ShapeTensor` (R diag(a, b, c) Rᵀ; in ParaView, the Tensor Glyph filter with this
+tensor, a sphere glyph of radius 1 and scaling by eigenvalues draws the ellipsoids). `Dump(..., type="vtp", ellipsoids=True,
+resolution=16)` writes the surfaces of all particles (ellipsoids and spheres) as polygons, with the
+data of each particle on its points.
+
+`configurations/active_ellipsoids/active_ellipsoids.py` is a complete example: active Gay-Berne
+ellipsoids in a periodic plane with polar or nematic (`--nematic --tau 20`) activity.
+
+## 9. SOURCE DIRECTORY STRUCTURE
 
 ```
 samos 
@@ -254,7 +305,7 @@ samos
       /utils         - Utility code (random numbers, standard-library replacements for former Boost dependencies)
 ```
 
-## 9. CREDITS
+## 10. CREDITS
 
 ### Lead developer:
 

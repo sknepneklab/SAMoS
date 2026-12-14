@@ -115,6 +115,8 @@ private:
   bool m_dual_boundary;         //!< If true, output dual faces that belog to the boundary vertices
   bool m_include_bonds;         //!< If true, output bonds between particles
   bool m_include_mesh;          //!< If true, output mesh  
+  bool m_ellipsoids = false;    //!< If true, VTP output contains the surfaces of particles (ellipsoids)
+  int m_resolution = 16;        //!< Number of points around the equator of an ellipsoid surface (VTP output)
   string m_group;               //!< Dump this group
   string m_directory;           //!< Directory in which to redirect output
   shared_ptr<samos::PvdWriter> m_pvd;  //!< ParaView collection of all VTP snapshots (VTP output only)
@@ -162,6 +164,8 @@ private:
   void vtp_particles(samos::VtpWriter&);
   //! Fill a VTP data set with cells (polygons of the dual mesh) of a tissue
   void vtp_cells(samos::VtpWriter&);
+  //! Surfaces of the particles (ellipsoids, or spheres for other particles) as polygons
+  void vtp_ellipsoids(samos::VtpWriter&);
   
 };
 

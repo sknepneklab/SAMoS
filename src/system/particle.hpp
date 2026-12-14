@@ -33,6 +33,8 @@
 
 #include "format.hpp"
 #include "string_utils.hpp"
+#include "quaternion.hpp"
+#include <cmath>
 #include <iostream>
 #include <list>
 #include <vector>
@@ -89,6 +91,9 @@ public:
     molecule = m_id;   // Default molecule id is particle id (each particle is a molecule)
     bind = -1;         // Ignored by default 
     unbind = -1;       // Ignored by default 
+    m_l = 1.0;
+    m_ellipsoid = false;
+    m_shape[0] = m_shape[1] = m_shape[2] = m_r;
   }
   
   //! Get particle id
@@ -133,6 +138,58 @@ public:
   //! Scale lenght of the paricle (rod)
   //! \param scale scale factor
   void scale_length(double scale) { m_l *= scale; }
+  
+  //! \return true if the particle is an ellipsoid (it has semi-axes set with set_shape)
+  bool is_ellipsoid() const { return m_ellipsoid; }
+  
+  /*! Make the particle an ellipsoid with semi-axes a, b and c along its body axes x, y and z.
+   *  The orientation of the body frame is given by the quaternion q.
+   */
+  void set_shape(double a, double b, double c) 
+  { 
+    m_shape[0] = a;  m_shape[1] = b;  m_shape[2] = c;
+    m_ellipsoid = true;
+  }
+  
+  //! Semi-axes of an ellipsoid. For other particles all three are equal to the radius.
+  void get_shape(double& a, double& b, double& c) const
+  {
+    if (m_ellipsoid) { a = m_shape[0];  b = m_shape[1];  c = m_shape[2]; }
+    else { a = m_r;  b = m_r;  c = m_r; }
+  }
+  
+  //! Set the orientation (quaternion) such that the body x axis points along the director n
+  void orientation_from_director()
+  {
+    double ex[3] = {1.0, 0.0, 0.0}, n[3] = {nx, ny, nz};
+    q = samos::Quaternion::rotation_between(ex, n);
+  }
+  
+  //! Set the director n to the body-frame vector d rotated into the lab frame (normalised)
+  void director_from_orientation(const double d[3])
+  {
+    double n[3];
+    q.to_lab(d, n);
+    double len = std::sqrt(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+    if (len > 0.0) { nx = n[0]/len;  ny = n[1]/len;  nz = n[2]/len; }
+  }
+  
+  //! Copy shape and orientation of a rigid particle (e.g., from the parent when a particle divides)
+  void inherit_body(const Particle& parent)
+  {
+    q = parent.q;
+    m_ellipsoid = parent.m_ellipsoid;
+    for (int k = 0; k < 3; k++) m_shape[k] = parent.m_shape[k];
+  }
+  
+  //! Rotate the particle (orientation and director) by the lab-frame rotation r
+  void rotate(const samos::Quaternion& r)
+  {
+    q = (r*q).normalised();
+    double n[3] = {nx, ny, nz}, out[3];
+    r.to_lab(n, out);
+    nx = out[0];  ny = out[1];  nz = out[2];
+  }
   
   //! Return potential energy of a given type
   //! \param type potential energy type to return 
@@ -278,6 +335,7 @@ public:
   ///@{
   double s_xx, s_xy, s_xz, s_yx, s_yy, s_yz, s_zx, s_zy, s_zz;   //!< Components of the stress tensor
   //@}
+  samos::Quaternion q;         //!< Orientation of the body frame (rigid particles, e.g. ellipsoids); body -> lab rotation
   double omega;                //!< Magnitude of the angular velocity (in the direction of the normal to the surface)
   double age;                  //!< Particle age (used when deciding to remove and split the particle)
   double A0;                   //!< Native area for cell simulations
@@ -301,6 +359,8 @@ private:  // Make these attributes immutable
   int m_type;              //!< Particle type
   double m_r;              //!< Particle radius 
   double m_l;              //!< Length (if particle is actually a rod)
+  bool m_ellipsoid;        //!< True if the particle is an ellipsoid
+  double m_shape[3];       //!< Semi-axes of the ellipsoid along body axes x, y and z
   double m_A0;             //!< Default native area. This one is set for the cell type and does not grow. 
   map<string,double> m_pot_eng;   //!< Holds current value of the potential energy of a given type 
   map<string,double> m_align_eng; //!< Holds alignment potential energy of a given type

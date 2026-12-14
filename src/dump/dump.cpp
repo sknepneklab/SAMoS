@@ -230,6 +230,31 @@ Dump::Dump(SystemPtr sys, MessengerPtr msg, NeighbourListPtr nlist, const string
     m_msg->msg(Messenger::INFO,"Bonds will be included in the dump file.");
     m_msg->write_config("dump."+fname+".include_bonds","true");
   }
+  if (params.find("ellipsoids") != params.end())
+  {
+    if (m_type != "vtp")
+    {
+      m_msg->msg(Messenger::ERROR,"Dump: surfaces of ellipsoids (ellipsoids) are only available for VTP output.");
+      throw runtime_error("Option ellipsoids needs VTP output.");
+    }
+    if (m_output_dual)
+    {
+      m_msg->msg(Messenger::ERROR,"Dump: options ellipsoids and dual cannot be used together.");
+      throw runtime_error("Options ellipsoids and dual cannot be used together.");
+    }
+    m_ellipsoids = true;
+    if (params.find("resolution") != params.end())
+    {
+      m_resolution = lexical_cast<int>(params["resolution"]);
+      if (m_resolution < 4)
+        throw runtime_error("Dump: resolution of ellipsoid surfaces has to be at least 4.");
+    }
+    m_msg->msg(Messenger::INFO,"VTP files will contain surfaces of particles (ellipsoids) with "+lexical_cast<string>(m_resolution)+" points around the equator.");
+    m_msg->write_config("dump."+fname+".ellipsoids","true");
+    m_msg->write_config("dump."+fname+".resolution",lexical_cast<string>(m_resolution));
+  }
+  else if (params.find("resolution") != params.end())
+    throw runtime_error("Dump: resolution is used only together with ellipsoids.");
   if (params.find("include_mesh") != params.end())
   {
     m_include_mesh = true;
@@ -1174,6 +1199,8 @@ void Dump::dump_vtp(int step)
   
   if (m_output_dual)
     this->vtp_cells(vtp);
+  else if (m_ellipsoids)
+    this->vtp_ellipsoids(vtp);
   else
     this->vtp_particles(vtp);
   
@@ -1229,6 +1256,18 @@ void Dump::vtp_particles(samos::VtpWriter& vtp)
   if (m_system->record_force_type() && !particles.empty())
     for (auto& ft : m_system->get_particle(particles[0]).get_force_type())
       force_components[ft.first] = vtp.point_data.add("Force_"+ft.first, DBL, 3);
+  // Rigid particles (ellipsoids): orientation, semi-axes and the shape tensor R diag(a, b, c) R^T
+  // (the latter can be shown with the Tensor Glyph filter of ParaView using a sphere of radius 1)
+  bool has_ellipsoids = false;
+  for (int pid : particles)
+    if (m_system->get_particle(pid).is_ellipsoid()) { has_ellipsoids = true; break; }
+  samos::VtpArrayPtr orientation, semiaxes, shape_tensor;
+  if (has_ellipsoids)
+  {
+    orientation = vtp.point_data.add("Orientation", DBL, 4);
+    semiaxes = vtp.point_data.add("Semiaxes", DBL, 3);
+    shape_tensor = vtp.point_data.add("ShapeTensor", DBL, 9);
+  }
   
   map<int,int> index;   // particle id -> point index 
   for (int pid : particles)
@@ -1271,6 +1310,18 @@ void Dump::vtp_particles(samos::VtpWriter& vtp)
     {
       ForceType& f = p.get_force_type()[fc.first];
       fc.second->append(f.fx, f.fy, f.fz);
+    }
+    if (has_ellipsoids)
+    {
+      double a[3], R[3][3], T[3][3];
+      p.get_shape(a[0], a[1], a[2]);
+      p.q.rotation_matrix(R);
+      for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+          T[i][j] = R[i][0]*a[0]*R[j][0] + R[i][1]*a[1]*R[j][1] + R[i][2]*a[2]*R[j][2];
+      orientation->append(p.q.w, p.q.x, p.q.y, p.q.z);
+      semiaxes->append(a[0], a[1], a[2]);
+      shape_tensor->append_tuple(&T[0][0]);
     }
   }
   
@@ -1366,6 +1417,74 @@ void Dump::vtp_particles(samos::VtpWriter& vtp)
       length->append(0.0);
       area->append(f.area);
       boundary_cell->append(f.boundary ? 1 : 0);
+    }
+  }
+}
+
+/*! Surfaces of the particles of the dump group as polygons: ellipsoids with their semi-axes and 
+ *  orientation, other particles as spheres of their radius. Each surface is a latitude-longitude 
+ *  mesh with m_resolution points around the equator (triangles at the poles, quadrilaterals elsewhere).
+ *  Point data (Id, Type, Velocity, Force, Director, Semiaxes) are those of the particle the 
+ *  surface belongs to, so surfaces can be coloured by any of them. Surfaces are centred at the 
+ *  particle positions (particles crossing a periodic boundary are not split).
+*/
+void Dump::vtp_ellipsoids(samos::VtpWriter& vtp)
+{
+  using samos::VtpArray;
+  const VtpArray::Type INT = VtpArray::Type::Int32, DBL = VtpArray::Type::Float64;
+  vector<int> particles = m_system->get_group(m_group)->get_particles();
+  samos::VtpArrayPtr ids = vtp.point_data.add("Id", INT);
+  samos::VtpArrayPtr types = vtp.point_data.add("Type", INT);
+  samos::VtpArrayPtr vel = vtp.point_data.add("Velocity", DBL, 3);
+  samos::VtpArrayPtr force = vtp.point_data.add("Force", DBL, 3);
+  samos::VtpArrayPtr dir = vtp.point_data.add("Director", DBL, 3);
+  samos::VtpArrayPtr semiaxes = vtp.point_data.add("Semiaxes", DBL, 3);
+  
+  // Unit sphere: north pole, rings of latitude, south pole
+  int n_phi = m_resolution, n_theta = std::max(2, m_resolution/2);
+  vector<double> ux, uy, uz;
+  ux.push_back(0.0);  uy.push_back(0.0);  uz.push_back(1.0);
+  for (int k = 1; k < n_theta; k++)
+  {
+    double theta = M_PI*k/n_theta;
+    for (int l = 0; l < n_phi; l++)
+    {
+      double phi = 2.0*M_PI*l/n_phi;
+      ux.push_back(sin(theta)*cos(phi));  uy.push_back(sin(theta)*sin(phi));  uz.push_back(cos(theta));
+    }
+  }
+  ux.push_back(0.0);  uy.push_back(0.0);  uz.push_back(-1.0);
+  int n_points = static_cast<int>(ux.size());
+  int south = n_points - 1;
+  auto ring = [n_phi](int k, int l) { return 1 + (k - 1)*n_phi + (l % n_phi); };   // point of ring k (1..n_theta-1)
+  
+  for (int pid : particles)
+  {
+    Particle& p = m_system->get_particle(pid);
+    double a[3], R[3][3];
+    p.get_shape(a[0], a[1], a[2]);
+    p.q.rotation_matrix(R);
+    std::int64_t first = static_cast<std::int64_t>(vtp.points.size());
+    for (int m = 0; m < n_points; m++)
+    {
+      double b[3] = {a[0]*ux[m], a[1]*uy[m], a[2]*uz[m]};
+      vtp.points.add(p.x + R[0][0]*b[0] + R[0][1]*b[1] + R[0][2]*b[2],
+                     p.y + R[1][0]*b[0] + R[1][1]*b[1] + R[1][2]*b[2],
+                     p.z + R[2][0]*b[0] + R[2][1]*b[1] + R[2][2]*b[2]);
+      ids->append(p.get_id());
+      types->append(p.get_type());
+      vel->append(p.vx, p.vy, p.vz);
+      force->append(p.fx, p.fy, p.fz);
+      dir->append(p.nx, p.ny, p.nz);
+      semiaxes->append(a[0], a[1], a[2]);
+    }
+    // polygons, counterclockwise when seen from outside
+    for (int l = 0; l < n_phi; l++)
+    {
+      vtp.polygons.add({first, first + ring(1, l), first + ring(1, l + 1)});
+      for (int k = 1; k < n_theta - 1; k++)
+        vtp.polygons.add({first + ring(k, l), first + ring(k + 1, l), first + ring(k + 1, l + 1), first + ring(k, l + 1)});
+      vtp.polygons.add({first + ring(n_theta - 1, l), first + south, first + ring(n_theta - 1, l + 1)});
     }
   }
 }

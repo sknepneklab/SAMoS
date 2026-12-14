@@ -126,6 +126,33 @@ void export_core(nb::module_& m)
     .def_rw("nx", &Particle::nx).def_rw("ny", &Particle::ny).def_rw("nz", &Particle::nz)
     .def_rw("Nx", &Particle::Nx).def_rw("Ny", &Particle::Ny).def_rw("Nz", &Particle::Nz)
     .def_rw("omega", &Particle::omega)
+    .def_prop_rw("q",
+         [](Particle& p) { return std::make_tuple(p.q.w, p.q.x, p.q.y, p.q.z); },
+         [](Particle& p, std::tuple<double, double, double, double> q)
+         {
+           samos::Quaternion r(std::get<0>(q), std::get<1>(q), std::get<2>(q), std::get<3>(q));
+           if (r.norm() < 1e-8) throw std::invalid_argument("The quaternion has zero length.");
+           p.q = r.normalised();
+         },
+         "Orientation of the body frame as a unit quaternion (w, x, y, z); rotates body-frame vectors into the lab frame.")
+    .def_prop_rw("shape",
+         [](Particle& p) { double a, b, c; p.get_shape(a, b, c); return std::make_tuple(a, b, c); },
+         [](Particle& p, std::tuple<double, double, double> s)
+         {
+           if (std::get<0>(s) <= 0.0 || std::get<1>(s) <= 0.0 || std::get<2>(s) <= 0.0)
+             throw std::invalid_argument("Semi-axes of an ellipsoid have to be positive.");
+           p.set_shape(std::get<0>(s), std::get<1>(s), std::get<2>(s));
+         },
+         "Semi-axes (a, b, c) along the body axes. Setting them makes the particle an ellipsoid; "
+         "for other particles all three are equal to the radius.")
+    .def_prop_ro("is_ellipsoid", &Particle::is_ellipsoid)
+    .def("axis", [](Particle& p, int k)
+         {
+           if (k < 0 || k > 2) throw std::invalid_argument("Body axis has to be 0 (x), 1 (y) or 2 (z).");
+           double a[3];
+           p.q.axis(k, a);
+           return std::make_tuple(a[0], a[1], a[2]);
+         }, "k"_a, "Body axis k (0, 1, 2 for x, y, z) in the lab frame.")
     .def_rw("age", &Particle::age)
     .def_rw("A0", &Particle::A0)
     .def_prop_ro("stress", [](Particle& p) {
@@ -279,7 +306,8 @@ void export_core(nb::module_& m)
     .def_prop_ro("step", &System::get_step)
     .def("has_group", &System::has_group, "name"_a, "True if group `name` exists.")
     .def("compute_area", &System::compute_area)
-    .def("reset_forces", &System::reset_forces, "Set forces, torques and per-particle energies of all particles to zero.")
+    .def("reset_forces", &System::reset_forces, "Set forces (and the per-particle stress) of all particles to zero.")
+    .def("reset_torques", &System::reset_torques, "Set torques of all particles to zero.")
     .def("update_mesh", &System::update_mesh,
          "Copy particle positions into the cell mesh, equiangulate it and recompute the dual (cell) geometry.")
     // bulk particle data as numpy arrays (copies; assign to write back)
@@ -297,9 +325,38 @@ void export_core(nb::module_& m)
          nb::for_getter(nb::rv_policy::move))
     .def_prop_ro("forces", [](System& s) { return get_vec3(s, [](Particle& p, double* d) { d[0] = p.fx; d[1] = p.fy; d[2] = p.fz; }); },
                  nb::rv_policy::move)
+    .def_prop_ro("torques", [](System& s) { return get_vec3(s, [](Particle& p, double* d) { d[0] = p.tau_x; d[1] = p.tau_y; d[2] = p.tau_z; }); },
+                 nb::rv_policy::move, "Torques acting on the particles (N x 3 array).")
     .def_prop_ro("ids", [](System& s) { return get_scalar<int>(s, [](Particle& p) { return p.get_id(); }); }, nb::rv_policy::move)
     .def_prop_ro("types", [](System& s) { return get_scalar<int>(s, [](Particle& p) { return p.get_type(); }); }, nb::rv_policy::move)
-    .def_prop_ro("radii", [](System& s) { return get_scalar<double>(s, [](Particle& p) { return p.get_radius(); }); }, nb::rv_policy::move);
+    .def_prop_ro("radii", [](System& s) { return get_scalar<double>(s, [](Particle& p) { return p.get_radius(); }); }, nb::rv_policy::move)
+    .def_prop_rw("orientations",
+         [](System& s)
+         {
+           size_t n = static_cast<size_t>(s.size());
+           double* data = new double[4 * n];
+           for (size_t i = 0; i < n; i++)
+           {
+             samos::Quaternion& q = s.get_particle(static_cast<int>(i)).q;
+             data[4*i] = q.w;  data[4*i+1] = q.x;  data[4*i+2] = q.y;  data[4*i+3] = q.z;
+           }
+           nb::capsule owner(data, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+           return nb::ndarray<nb::numpy, double, nb::ndim<2>>(data, {n, 4}, owner);
+         },
+         [](System& s, nb::ndarray<const double, nb::ndim<2>, nb::c_contig, nb::device::cpu> a)
+         {
+           if (a.shape(0) != static_cast<size_t>(s.size()) || a.shape(1) != 4)
+             throw std::invalid_argument("Expected an array of shape (N, 4) of quaternions (w, x, y, z).");
+           const double* d = a.data();
+           for (int i = 0; i < s.size(); i++)
+           {
+             samos::Quaternion q(d[4*i], d[4*i+1], d[4*i+2], d[4*i+3]);
+             if (q.norm() < 1e-8) throw std::invalid_argument("Quaternion of particle " + lexical_cast<std::string>(i) + " has zero length.");
+             s.get_particle(i).q = q.normalised();
+           }
+         },
+         nb::for_getter(nb::rv_policy::move),
+         "Orientations of all particles as an (N, 4) array of unit quaternions (w, x, y, z).");
   // -------------------------------------------------------------- NeighbourList
   nb::class_<NeighbourList>(m, "NeighbourList", "Global neighbour list shared by pair potentials and aligners.")
     .def(nb::new_([](SystemPtr sys, nb::handle params, nb::kwargs kw)

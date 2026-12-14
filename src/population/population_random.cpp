@@ -66,6 +66,7 @@ void PopulationRandom::divide(int t)
       if (m_rng->drnd() < p.age*prob_div)
       {
         Particle p_new(m_system->size(), p.get_type(), p.get_radius());
+        p_new.inherit_body(p);   // shape and orientation of rigid particles
         p_new.x = p.x + m_alpha*p.get_radius()*p.nx;
         p_new.y = p.y + m_alpha*p.get_radius()*p.ny;
         p_new.z = p.z + m_alpha*p.get_radius()*p.nz;
