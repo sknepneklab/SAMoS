@@ -29,6 +29,7 @@
 
 #include "neighbour_list.hpp"
 
+#ifdef HAS_CGAL
 /* Get neighbour opposite to an edge
  * \note This is extremely inelegant. However, I cannot figure out
  * a simple way to tall CGAL directly to get me the other vertex 
@@ -111,6 +112,7 @@ void mark_domains(Delaunay& cdt)
   }
 }
 // End for functions imported from CGAL documentation. 
+#endif
 
 /*! Build neighbour list.
 */
