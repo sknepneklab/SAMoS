@@ -37,12 +37,37 @@ endif()
 # Python and nanobind
 # ---------------------------------------------------------------------------
 find_package(Python 3.8 REQUIRED COMPONENTS Interpreter Development.Module)
+
+# nanobind is taken, in this order, from nanobind_DIR, from the nanobind package of the chosen
+# Python (pip/conda install nanobind; pip install . provides it in its build environment) or,
+# if neither has it, downloaded (a pinned release, checked against its SHA-256).
+option(SAMOS_FETCH_NANOBIND "Download nanobind if it is not installed for the chosen Python" ON)
+set(SAMOS_NANOBIND_VERSION 2.15.0)
+set(SAMOS_NANOBIND_SHA256 3eace37a3b8cdadd531fcc6145263985b29821467161d34ff722b0644cf445b5)
+
 if(NOT nanobind_DIR)
   execute_process(
     COMMAND "${Python_EXECUTABLE}" -m nanobind --cmake_dir
-    OUTPUT_STRIP_TRAILING_WHITESPACE OUTPUT_VARIABLE nanobind_DIR)
+    RESULT_VARIABLE _samos_nb_result
+    OUTPUT_STRIP_TRAILING_WHITESPACE OUTPUT_VARIABLE _samos_nb_dir ERROR_QUIET)
+  if(_samos_nb_result EQUAL 0 AND EXISTS "${_samos_nb_dir}")
+    set(nanobind_DIR "${_samos_nb_dir}" CACHE PATH "Directory with nanobind-config.cmake")
+  endif()
 endif()
-find_package(nanobind CONFIG REQUIRED)
+if(nanobind_DIR)
+  find_package(nanobind CONFIG REQUIRED)
+  message(STATUS "nanobind ${nanobind_VERSION}: ${nanobind_DIR}")
+elseif(SAMOS_FETCH_NANOBIND)
+  message(STATUS "nanobind is not installed for ${Python_EXECUTABLE}: downloading nanobind ${SAMOS_NANOBIND_VERSION}.")
+  include(FetchContent)
+  FetchContent_Declare(nanobind
+    URL https://files.pythonhosted.org/packages/source/n/nanobind/nanobind-${SAMOS_NANOBIND_VERSION}.tar.gz
+    URL_HASH SHA256=${SAMOS_NANOBIND_SHA256})
+  FetchContent_MakeAvailable(nanobind)
+else()
+  message(FATAL_ERROR "nanobind not found for ${Python_EXECUTABLE}. Install it (pip install nanobind), "
+                      "set nanobind_DIR, or enable SAMOS_FETCH_NANOBIND to download it.")
+endif()
 
 # ---------------------------------------------------------------------------
 # Dependencies

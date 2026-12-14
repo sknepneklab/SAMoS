@@ -136,6 +136,7 @@ or with `samos.convert_legacy` from Python.
 * C++17 compiler
 * Python 3.9 or newer, NumPy
 * CMake 3.18 or newer
+* nanobind 2 (taken from the Python environment; downloaded by CMake if it is not installed)
 * GNU Scientific Library (GSL)
 * zlib
 * CGAL 6 (optional, header-only; needed for tissue/cell simulations)
@@ -152,10 +153,16 @@ The package is built with scikit-build-core:
 
 If CGAL is not found automatically, point CMake to it, e.g.
 
-    CMAKE_ARGS="-DCGAL_DIR=$HOME/Library/CGAL/CGAL-6.2.1/lib/cmake/CGAL" pip install .
+    CMAKE_ARGS="-DCGAL_DIR=$HOME/opt/CGAL-6.2.1/lib/cmake/CGAL" pip install .
 
-CMake options: `SAMOS_USE_CGAL` (ON by default), `SAMOS_NATIVE_ARCH`
-(build with `-march=native`), `ENABLE_DOXYGEN`.
+nanobind: `pip install .` installs it in its build environment. A direct CMake build uses
+`nanobind_DIR` if set, otherwise the nanobind package of the Python given by `Python_EXECUTABLE`
+(`pip install nanobind` or `conda install -c conda-forge nanobind`); if neither has it, CMake
+downloads a pinned release (nanobind 2.15.0 from PyPI, checked against its SHA-256). Set
+`SAMOS_FETCH_NANOBIND=OFF` to forbid the download (e.g. for offline builds).
+
+CMake options: `SAMOS_USE_CGAL` (ON by default), `SAMOS_FETCH_NANOBIND` (ON),
+`SAMOS_NATIVE_ARCH` (build with `-march=native`), `ENABLE_DOXYGEN`.
 
 For development, an in-tree build that copies the compiled module into `python/samos`:
 
