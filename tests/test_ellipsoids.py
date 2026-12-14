@@ -566,13 +566,18 @@ def test_vtp_ellipsoid_options(workdir):
 
 # ----------------------------------------------------------------------------- example
 
-def test_active_ellipsoids_example(workdir):
+def load_example(name):
     import importlib.util
     from pathlib import Path
-    path = Path(__file__).resolve().parents[1] / "configurations" / "active_ellipsoids" / "active_ellipsoids.py"
-    spec = importlib.util.spec_from_file_location("active_ellipsoids", path)
+    path = Path(__file__).resolve().parents[1] / "configurations" / "active_ellipsoids" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
     example = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(example)
+    return example
+
+
+def test_active_ellipsoids_example(workdir):
+    example = load_example("active_ellipsoids")
     for nematic in (False, True):
         out = workdir / ("nematic" if nematic else "polar")
         history, L = example.run(n=60, phi=0.3, steps=400, dump_freq=200, nematic=nematic, tau=1.0,
@@ -583,3 +588,56 @@ def test_active_ellipsoids_example(workdir):
         r = np.array([p["r"] for p in final["particles"]])
         assert np.all(np.isfinite(r)) and np.allclose(r[:, 2], 0.0)
         assert (out / "ellipsoids_0000000200.vtp").exists()
+
+
+def test_ellipsoid_contact_function():
+    """Perram-Wertheim contact function of the 3D example: F = 1 at contact, F < 1 for overlaps."""
+    ex = load_example("active_ellipsoids_3d")
+    a, b = 1.5, 0.5
+    ident = np.array([1.0, 0.0, 0.0, 0.0])
+    about_z = np.array([np.cos(np.pi / 4), 0.0, 0.0, np.sin(np.pi / 4)])      # long axis along y
+    M = lambda q: ex.shape_matrices(ex.rotation_matrices(q), [a, b, b])[0]
+    for q2, direction, contact in [(ident, [0, 1, 0], 2 * b),        # side by side
+                                   (ident, [1, 0, 0], 2 * a),        # end to end
+                                   (about_z, [1, 0, 0], a + b),      # T: tip of 1 against the side of 2
+                                   (about_z, [0, 0, 1], 2 * b)]:     # crossed, stacked along z
+        d = np.asarray(direction, dtype=float)
+        assert ex.contact_function(contact * d, M(ident), M(q2)) == pytest.approx(1.0, rel=1e-9)
+        assert ex.contact_function(0.99 * contact * d, M(ident), M(q2)) < 1.0
+        assert ex.contact_function(1.01 * contact * d, M(ident), M(q2)) > 1.0
+    # sqrt(F) is the factor by which the ellipsoids have to be scaled to touch, for any orientations
+    rng = np.random.default_rng(3)
+    for _ in range(20):
+        q = random_quaternions(2, rng)
+        d = rng.normal(size=3) * 2.0
+        F = ex.contact_function(d, M(q[0]), M(q[1]))
+        s = np.sqrt(F)
+        Ms = lambda qq: ex.shape_matrices(ex.rotation_matrices(qq), [s * a, s * b, s * b])[0]
+        assert ex.contact_function(d, Ms(q[0]), Ms(q[1])) == pytest.approx(1.0, rel=1e-8)
+        # brute force: points of the touching ellipsoids come no closer than their surfaces allow
+        u = rng.normal(size=(4000, 3))
+        u /= np.linalg.norm(u, axis=1)[:, None]
+        R = ex.rotation_matrices(q)
+        surface = (u * np.array([a, b, b]) * 0.999 * s) @ R[0].T          # slightly shrunk ellipsoid 1
+        inside_2 = np.sum(((surface - d) @ R[1] / (np.array([a, b, b]) * s)) ** 2, axis=1)
+        assert inside_2.min() > 1.0
+
+
+def test_active_ellipsoids_3d_example(workdir):
+    ex = load_example("active_ellipsoids_3d")
+    for nematic in (False, True):
+        out = workdir / ("nematic" if nematic else "polar")
+        history, L = ex.run(n=80, phi=0.2, steps=400, dump_freq=200, nematic=nematic, tau=1.0,
+                            outdir=str(out), verbose=False)
+        assert history.shape == (2, 3)
+        for name in ("initial", "final"):
+            conf = json.load(open(out / f"{name}.json"))
+            assert conf["box"]["periodic"] and np.allclose(conf["box"]["lengths"], L)
+            r = np.array([p["r"] for p in conf["particles"]])
+            q = np.array([p["q"] for p in conf["particles"]])
+            assert len(r) == 80 and np.all(np.isfinite(r))
+            # no overlaps at the start (with a margin) or after the run
+            assert ex.overlapping_pairs(r, q, [1.5, 0.5, 0.5], L, scale=1.04 if name == "initial" else 1.0) == []
+        assert np.ptp(r[:, 2]) > 2.0                                    # three dimensional
+        vtp = read_vtp(out / "ellipsoids_0000000200.vtp")
+        assert vtp["npoints"] == 80 * (2 + 8 * 3)

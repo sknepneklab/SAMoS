@@ -268,8 +268,14 @@ tensor, a sphere glyph of radius 1 and scaling by eigenvalues draws the ellipsoi
 resolution=16)` writes the surfaces of all particles (ellipsoids and spheres) as polygons, with the
 data of each particle on its points.
 
-`configurations/active_ellipsoids/active_ellipsoids.py` is a complete example: active Gay-Berne
-ellipsoids in a periodic plane with polar or nematic (`--nematic --tau 20`) activity.
+Examples in `configurations/active_ellipsoids` (polar activity by default, nematic with
+`--nematic --tau 20`; `--help` lists all options):
+
+* `active_ellipsoids.py`: active Gay-Berne ellipsoids in a periodic plane.
+* `active_ellipsoids_3d.py`: the same in a periodic cubic box. The ellipsoids start at random
+  positions with random orientations without overlaps (exact test with the Perram-Wertheim contact
+  function). The surfaces in the VTP files grow with `--resolution` squared; the centres with
+  `ShapeTensor` (`particles_*.vtp`) are a lighter alternative for large systems.
 
 ## 9. SOURCE DIRECTORY STRUCTURE
 
