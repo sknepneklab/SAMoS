@@ -23,6 +23,12 @@ so there is no tissue boundary.
   The output in `avm_output/` is `cells.pvd` (cell polygons with area, perimeter, shape index,
   stress, ...) and `particles.pvd` (cell centres with the triangulation). Open both in ParaView.
 
+  Options `--zeta-cell`, `--zeta-vertex` and `--eta-shape` add wet (cell-cell) friction with the
+  `rel_velocity_wet` integrator, and `--gamma-dry` sets the friction with the substrate (1 by
+  default; with 0 the net self-propulsion force on the tissue is removed):
+
+      python avm_periodic.py --p0 3.9 --zeta-cell 5 --zeta-vertex 1
+
 * `scan_p0.py` scans p0 across the solid-fluid transition and writes `scan_p0.dat` and `scan_p0.png`:
 
       python scan_p0.py --steps 40000

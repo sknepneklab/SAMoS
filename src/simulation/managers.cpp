@@ -76,6 +76,14 @@ void IntegratorManager::remove(const string& type, const string& group)
   m_integrators.erase(key);
 }
 
+IntegratorPtr IntegratorManager::get(const string& type, const string& group) const
+{
+  auto it = m_integrators.find(type + "_" + group);
+  if (it == m_integrators.end())
+    fail(m_system->get_messenger(), "Integrator " + type + "_" + group + " has not been defined.");
+  return it->second;
+}
+
 void IntegratorManager::set_dt(double dt)
 {
   if (dt <= 0.0) throw std::invalid_argument("Time step must be positive.");

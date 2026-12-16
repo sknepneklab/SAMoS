@@ -51,6 +51,8 @@ public:
   std::string add(const std::string& type, pairs_type params);
   //! Remove the integrator of the given type acting on the given group
   void remove(const std::string& type, const std::string& group = "all");
+  //! The integrator of the given type acting on the given group
+  IntegratorPtr get(const std::string& type, const std::string& group = "all") const;
   //! Set the global integration time step
   void set_dt(double dt);
   double get_dt() const { return m_system->get_integrator_step(); }

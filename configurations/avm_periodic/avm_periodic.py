@@ -24,6 +24,21 @@ p0 < p0* ~ 3.81 and fluid for p0 > p0* at small activity. Run
 
 for a single simulation, or scan_p0.py to scan p0 across the transition.
 
+Wet friction. By default cells feel only friction with the substrate (dry friction gamma_dry,
+mobility 1/gamma_dry). With --zeta-cell, --zeta-vertex or --eta-shape the integrator
+rel_velocity_wet adds dissipation between cells: friction between the centres of neighbouring
+cells, between the ends of each junction (the corners of the cell polygons) and against the
+deformation of each cell polygon. The velocities then follow from the force balance
+
+    D v = F,
+
+where the friction matrix D couples neighbouring cells. For example,
+
+    python avm_periodic.py --p0 3.9 --zeta-cell 5 --zeta-vertex 1
+
+With --gamma-dry 0 only the wet friction remains; the tissue as a whole can then translate
+freely and the net self-propulsion force is removed (force_balance frame_reaction).
+
 Output (in --outdir):
     initial.json                    initial configuration (random cell centres)
     cells_*.vtp, cells.pvd          cell polygons with area, perimeter, shape index, stress, ...
@@ -73,8 +88,12 @@ def initial_configuration(path, n, A0, seed):
 
 
 def run(p0=3.9, v0=0.1, Dr=0.1, n=256, steps=20000, dt=0.01, K=1.0, gamma=1.0, A0=np.pi, seed=1,
-        outdir="avm_output", dump_freq=1000, sample_freq=100, relax=2000, vtp=True):
+        outdir="avm_output", dump_freq=1000, sample_freq=100, relax=2000, vtp=True,
+        gamma_dry=1.0, zeta_cell=0.0, zeta_vertex=0.0, eta_shape=0.0):
     """Run one AVM simulation and return time series of the shape index and mean square displacement.
+
+    With zeta_cell = zeta_vertex = eta_shape = 0 cells move with mobility 1/gamma_dry (brownian_pos);
+    otherwise the rel_velocity_wet integrator adds the wet (cell-cell) friction.
 
     The first `relax` steps (not part of the returned time series) relax the random initial
     configuration. Positions are sampled every `sample_freq` steps and unwrapped across
@@ -98,7 +117,13 @@ def run(p0=3.9, v0=0.1, Dr=0.1, n=256, steps=20000, dt=0.01, K=1.0, gamma=1.0, A
 
     integrators = samos.IntegratorManager(sys, constraints, potential=pot, nlist=nlist)
     integrators.set_dt(dt)
-    integrators.add("brownian_pos", seed=seed, mu=1.0)
+    if zeta_cell == 0.0 and zeta_vertex == 0.0 and eta_shape == 0.0:
+        integrators.add("brownian_pos", seed=seed, mu=1.0 / gamma_dry)
+    else:
+        wet = dict(gamma=gamma_dry, zeta_cell=zeta_cell, zeta_vertex=zeta_vertex, eta_shape=eta_shape)
+        if gamma_dry == 0.0:
+            wet["force_balance"] = "frame_reaction"   # self-propulsion exerts a net force on the tissue
+        integrators.add("rel_velocity_wet", **wet)
     integrators.add("brownian_align", seed=seed + 1, nu=Dr)
 
     sim = samos.Simulation(sys, integrators, constraints, potential=pot, nlist=nlist)
@@ -145,10 +170,15 @@ def main():
     parser.add_argument("--steps", type=int, default=20000, help="number of time steps")
     parser.add_argument("--dt", type=float, default=0.01, help="time step")
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--gamma-dry", type=float, default=1.0, help="friction with the substrate")
+    parser.add_argument("--zeta-cell", type=float, default=0.0, help="friction between neighbouring cell centres")
+    parser.add_argument("--zeta-vertex", type=float, default=0.0, help="friction between the ends of cell junctions")
+    parser.add_argument("--eta-shape", type=float, default=0.0, help="friction against deformation of cell polygons")
     parser.add_argument("--outdir", default="avm_output")
     args = parser.parse_args()
     res = run(p0=args.p0, v0=args.v0, Dr=args.Dr, n=args.n, steps=args.steps, dt=args.dt, seed=args.seed,
-              outdir=args.outdir)
+              outdir=args.outdir, gamma_dry=args.gamma_dry, zeta_cell=args.zeta_cell,
+              zeta_vertex=args.zeta_vertex, eta_shape=args.eta_shape)
     half = len(res["q"]) // 2
     print(f"p0 = {args.p0}:  <q> = {res['q'][half:].mean():.4f},  MSD(t = {res['time'][-1]:g}) = {res['msd'][-1]:.3f}")
     print(f"Output written to {args.outdir}/ (open cells.pvd in ParaView).")

@@ -28,8 +28,57 @@
 #include "bind_common.hpp"
 #include "simulation.hpp"
 
+namespace
+{
+  using Array2d = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
+  
+  //! Copy of a row-major matrix as a numpy array
+  Array2d to_array(const std::vector<double>& data, size_t rows, size_t cols)
+  {
+    double* d = new double[data.size()];
+    std::copy(data.begin(), data.end(), d);
+    nb::capsule owner(d, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+    return Array2d(d, {rows, cols}, owner);
+  }
+}
+
 void export_simulation(nb::module_& m)
 {
+  // ---------------------------------------------------------------- Integrators
+  nb::class_<Integrator>(m, "Integrator", "An integrator; obtain it with IntegratorManager.get(type, group).");
+  
+  nb::class_<IntegratorRelVelocityWet, Integrator>(m, "IntegratorRelVelocityWet",
+    "Overdamped tissue dynamics with dry and wet (cell-cell) friction (integrator 'rel_velocity_wet').")
+    .def("set_type_params", [](IntegratorRelVelocityWet& w, nb::handle params, nb::kwargs kw)
+         { pairs_type p = to_params(params, kw); w.set_type_parameters(p); }, "params"_a = nb::none(), "kwargs"_a,
+         "Friction coefficients of a particle type, e.g. set_type_params(type=2, zeta_cell=2.0, gamma=0.1).")
+    .def_prop_ro("diagnostics", [](IntegratorRelVelocityWet& w) { return w.get_diagnostics(); },
+         "Diagnostics of the last step: solver iterations and residual, number of gauges (freely translating "
+         "components), net force removed from them, dissipated power of each mechanism and the number of rates.")
+    .def("friction_forces", [](IntegratorRelVelocityWet& w, const std::string& mechanism)
+         {
+           const std::vector<double>& f = w.get_friction_forces(mechanism);
+           return to_array(f, f.size()/3, 3);
+         }, "mechanism"_a = "total", nb::rv_policy::move,
+         "Friction forces (-D v) on all particles in the last step for a mechanism: dry, cell_contact, vertex_edge, "
+         "cell_shape or total.")
+    .def("friction_matrix", [](IntegratorRelVelocityWet& w)
+         {
+           std::vector<int> particles;
+           std::vector<double> D = w.friction_matrix(particles);
+           size_t n = 3*particles.size();
+           return nb::make_tuple(particles, to_array(D, n, n));
+         },
+         "The friction matrix D of the current configuration as (particles, D): the indices of the integrated "
+         "particles and D with rows and columns (3 i + a) for particle particles[i] and direction a. Dense: use it "
+         "for small systems.")
+    .def("solve_velocities", [](IntegratorRelVelocityWet& w)
+         {
+           std::vector<double> v = w.solve_velocities();
+           return to_array(v, v.size()/3, 3);
+         }, nb::rv_policy::move,
+         "Velocities of all particles solving the force balance for the current forces, without moving them.");
+
   // ---------------------------------------------------------- IntegratorManager
   nb::class_<IntegratorManager>(m, "IntegratorManager",
     "Holds all integrators. An integrator is identified by its type and group, e.g. 'brownian_all'.")
@@ -42,6 +91,8 @@ void export_simulation(nb::module_& m)
          "name"_a, "params"_a = nb::none(), "kwargs"_a,
          "Add an integrator, e.g. add('brownian', seed=1, mu=1.0, v0=0.5, group='active'). Returns its name.")
     .def("remove", &IntegratorManager::remove, "type"_a, "group"_a = "all")
+    .def("get", &IntegratorManager::get, "type"_a, "group"_a = "all",
+         "The integrator of a type for a group, e.g. get('rel_velocity_wet').")
     .def("set_dt", &IntegratorManager::set_dt, "dt"_a, "Set the integration time step (before adding integrators).")
     .def_prop_ro("dt", &IntegratorManager::get_dt)
     .def_prop_ro("names", &IntegratorManager::names)

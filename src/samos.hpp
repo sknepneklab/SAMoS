@@ -91,6 +91,7 @@
 #include "integrator_brownian_pos.hpp"
 #include "integrator_brownian_sphere.hpp"
 #include "integrator_brownian_asphere.hpp"
+#include "integrator_rel_velocity_wet.hpp"
 #include "integrator_brownian_align.hpp"
 #include "integrator_langevin.hpp"
 #include "integrator_fire.hpp"

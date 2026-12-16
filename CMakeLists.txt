@@ -120,8 +120,10 @@ if(CGAL_FOUND)
   target_link_libraries(samos_core PUBLIC CGAL::CGAL)
 endif()
 target_link_libraries(samos_core PUBLIC GSL::gsl GSL::gslcblas ZLIB::ZLIB)
+# -ffast-math, but keeping IEEE infinities and NaNs: parameters may be infinite (e.g. frozen 
+# degrees of freedom of brownian_asphere) and input is checked for non-finite values.
 target_compile_options(samos_core PUBLIC
-  $<$<CONFIG:Release>:-O3 -funroll-loops -ffast-math>
+  $<$<CONFIG:Release>:-O3 -funroll-loops -ffast-math -fno-finite-math-only>
   $<$<CONFIG:Debug>:-O0 -g3 -Wall>)
 if(SAMOS_NATIVE_ARCH)
   target_compile_options(samos_core PUBLIC -march=native)

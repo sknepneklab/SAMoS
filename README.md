@@ -217,6 +217,50 @@ in Python as `System.mesh` (cell areas, perimeters, neighbours, cell polygons an
 `configurations/avm_periodic` is a complete example: `avm_periodic.py` runs an active tissue and
 `scan_p0.py` scans the preferred shape index p0 across the solid-fluid transition at p0* ~ 3.81.
 
+### Wet friction (cell-cell dissipation)
+
+The integrator `rel_velocity_wet` (adapted from AJM) adds friction between cells to the friction
+with the substrate. At zero temperature, cell-centre velocities solve the force balance
+`D v = F`, where `D` is the Hessian of the Rayleigh dissipation function
+`R = 1/2 sum_rates w |rate|^2` with four kinds of rates:
+
+| coefficient   | rate                                                     | weight                                 |
+|---------------|----------------------------------------------------------|----------------------------------------|
+| `gamma`       | `v_i` (dry friction with the substrate)                  | `gamma` of the cell                    |
+| `zeta_cell`   | `v_i - v_j` for neighbouring cells (shared junction)     | mean of the two cells                  |
+| `zeta_vertex` | `u_g - u_f`, the ends of each junction                   | mean of the two corners                |
+| `eta_shape`   | `u_k - U_i`, polygon corners relative to their mean      | `eta_shape / n_i` (n_i corners)        |
+
+Corners of the cell polygons (circumcentres or centroids of the triangles) move with the
+cells, `u_f = sum_i (d r_f / d r_i) v_i`, so vertex and shape friction couple the cells sharing a
+corner. A corner's `zeta_vertex` is the mean over the cells that share it. Wet rates vanish for a
+uniform translation of the tissue.
+
+    integrators.add('rel_velocity_wet', gamma=0.1, zeta_cell=5.0, zeta_vertex=1.0, eta_shape=0.5)
+    wet = integrators.get('rel_velocity_wet')
+    wet.set_type_params(type=2, zeta_cell=2.0)       # per cell type
+    wet.diagnostics                                   # solver iterations, residual, dissipated power, ...
+    wet.friction_forces('cell_contact')               # dry, cell_contact, vertex_edge, cell_shape, total
+    particles, D = wet.friction_matrix()              # dense D, for small systems
+
+Options: `group` (particles outside it do not move and anchor the tissue, e.g. the fixed boundary
+of `configurations/cells_fixed`), `include_boundary` (boundary cells of open tissues are cells,
+closed through their centre), `frame` (`auto`, `zero_mean`, `lab`), `force_balance` (`error`,
+`frame_reaction`), `force_balance_atol`, `force_balance_rtol`, `solver_tolerance` (1e-10),
+`solver_max_iter` (10000) and `max_move` (largest displacement per step; larger steps are rejected
+with an error). Defaults: `gamma` 0, `zeta_cell` 1, `zeta_vertex` 0, `eta_shape` 0.
+
+Without dry friction and anchors, a connected tissue can translate freely. Its velocity is then
+fixed by zero mean velocity, and the net force on it must vanish (`force_balance='error'`) or is
+removed (`'frame_reaction'`, e.g. for self-propelled cells). Contact friction alone damps every
+relative motion of cell centres; vertex and shape friction alone do not, so a cell needs `gamma > 0`
+or `zeta_cell > 0`. The integrator checks this before every step and stops with an error that
+names the offending particle. The linear system is solved with a block-Jacobi preconditioned
+conjugate gradient method, starting from the velocities of the previous step. The integrator has
+no thermal noise (`temperature` must be 0). With `Dump(..., record_force_types=True)` VTP files
+include the friction forces `Force_wet_dry`, `Force_wet_cell_contact`, ... .
+`avm_periodic.py --zeta-cell 5 --zeta-vertex 1` runs the AVM example with wet friction.
+
 ### VTP output
 
 `Dump(sys, name, nlist, type='vtp', freq=...)` writes ASCII VTK PolyData files (`name_<step>.vtp`)
