@@ -39,9 +39,10 @@ void ExternalAJNematicAlign::compute()
   {
     Particle& pi = m_system->get_particle(i);
     // The active jamming torque for nematic systems is modelled as:
-    // 1/tau sin(2(\theta_v-theta_i))
-    // or in vectorial: -2/tau (n_i.v_i)(n_i \times v_i)
-    // note: factor 2 comes from the expansion sin(2x) = 2sin(x)cos(x)
+    // 1/tau (n_i.v_i)(n_i \times v_i)
+    // or, in the plane, |v_i|^2/(2 tau) sin(2(\theta_v-\theta_i))
+    // note: factor 1/2 comes from sin(x)cos(x) = sin(2x)/2
+    // With normalise it is divided by |v_i| once, which leaves |v_i|/(2 tau) sin(2(\theta_v-\theta_i))
     double ni_dot_vi = pi.nx*pi.vx + pi.ny*pi.vy + pi.nz*pi.vz;
     double tau_x = pi.ny*pi.vz - pi.nz*pi.vy;
     double tau_y = pi.nz*pi.vx - pi.nx*pi.vz;

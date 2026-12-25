@@ -48,8 +48,9 @@ struct NematicAJAlignParameters
 
 /*! ExternalAJNematicAlign implements the active jamming type "nematic" type alignment on a single particle.
  *  For all particles we compute torque on the particle as
- *  \f$ \vec \tau_i = -1/tau \vec n_i\times\vec v_i \f$,
- *  where \f$ tau \f$ is the coupling alignment time and \f$ \vec v_i \f$ is the velocity of the particle itself. 
+ *  \f$ \vec \tau_i = \frac{1}{\tau} (\vec n_i\cdot\vec v_i) \vec n_i\times\vec v_i \f$,
+ *  where \f$ \tau \f$ is the coupling alignment time and \f$ \vec v_i \f$ is the velocity of the particle itself.
+ *  With normalise the torque is divided by \f$ |\vec v_i| \f$ once, so it is proportional to the speed.
  */
 class ExternalAJNematicAlign : public ExternalAlign
 {
