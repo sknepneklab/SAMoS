@@ -44,8 +44,6 @@ void ConstraintCylinder::enforce(Particle& p)
     apply = (find(p.groups.begin(),p.groups.end(),m_group) != p.groups.end());
   if (apply)
   {
-    bool periodic = m_system->get_periodic();
-    BoxPtr box = m_system->get_box();
     double x = p.x, y = p.y;
     double R = sqrt(x*x + y*y);
     double s = m_r/R;
@@ -64,11 +62,10 @@ void ConstraintCylinder::enforce(Particle& p)
     // normalize director
     double inv_len = 1.0/sqrt(p.nx*p.nx + p.ny*p.ny + p.nz*p.nz);
     p.nx *= inv_len;  p.ny *= inv_len;  p.nz *= inv_len;
-    if (periodic)
-    {
-      if (p.z > box->zhi) p.z -= box->Lz;
-      else if (p.z < box->zlo) p.z += box->Lz;
-    }
+    // Set particle normal
+    p.Nx = Nx; p.Ny = Ny; p.Nz = 0.0;
+    // Also counts how often the particle has crossed the box
+    m_system->enforce_periodic(p);
   }
 }
 

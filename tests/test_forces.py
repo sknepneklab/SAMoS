@@ -1,5 +1,7 @@
 """Forces, torques, bonds, constraints and cell lists checked against the energy or an exact result."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -177,3 +179,29 @@ def test_self_propulsion_has_no_energy(msg):
     p.add_external("self_propulsion", alpha=1.0)
     p.compute()
     assert p.external_energy("self_propulsion") == 0.0
+
+
+def test_cylinder_keeps_normals_and_images(tmp_path, msg):
+    """A particle that moves along the axis crosses the box and is still followed."""
+    lz, v, dt = 10.0, 5.0, 0.01
+    c = samos.Configuration(box=(20, 20, lz), periodic=True)
+    c.add_particles([[4.0, 0, 0], [0, -4.0, 0]], n=[[0, 0, 1], [0.6, 0, 0.8]])
+    path = tmp_path / "cylinder.json"
+    c.write(path)
+    s = samos.System(str(path), messenger=msg)
+    nl = samos.NeighbourList(s, rcut=2.0, pad=0.5)
+    cons = samos.Constrainer(s)
+    cons.add("cylinder", r=4.0)
+    p = samos.Potential(s)
+    p.add_external("self_propulsion", alpha=v)
+    im = samos.IntegratorManager(s, cons, p, None, nl)
+    im.set_dt(dt)
+    im.add("brownian_pos", mu=1.0, temperature=0, seed=1)
+    samos.Simulation(s, im, cons, p, None, nl).run(499)
+    out = tmp_path / "end.json"
+    s.write_configuration(str(out))
+    q = json.loads(out.read_text())["particles"]
+    assert q[0]["r"][2] + lz * q[0]["image"][2] == pytest.approx(500 * v * dt)
+    for x in q:
+        np.testing.assert_allclose(x["normal"], [x["r"][0] / 4, x["r"][1] / 4, 0], atol=1e-9)
+        assert abs(np.dot(x["n"], x["normal"])) < 1e-9
