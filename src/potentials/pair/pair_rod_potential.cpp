@@ -102,6 +102,8 @@ void PairRodPotential::compute(double dt)
           lambda = copysign(li2,drcm_dot_ni);
           mu = lambda*ni_dot_nj - drcm_dot_nj;
           if (fabs(mu) > lj2) mu = copysign(lj2,mu);
+          lambda = mu*ni_dot_nj + drcm_dot_ni;     // the end of rod i may be past the end of a shorter rod j
+          if (fabs(lambda) > li2) lambda = copysign(li2,lambda);
         }
         else
         {

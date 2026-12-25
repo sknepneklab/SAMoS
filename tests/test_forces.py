@@ -77,6 +77,25 @@ def test_ljrod_forces(msg, sigma):
                  lambda p: p.pair_energy("ljrod"), n=n, length=np.array([2.0, 2.0]))
 
 
+@pytest.mark.parametrize("name, args", [("rod", dict(k=10.0)), ("ljrod", dict(epsilon=1.0, sigma=1.0, WCA=True))])
+@pytest.mark.parametrize("way", [1, -1])
+def test_parallel_rods_of_different_length(msg, name, args, way):
+    """A short rod next to a long one feels the same force wherever it lies along it."""
+    long, short = 5.0, 1.0
+    for along in (-3.2, -1.7, -0.4, 0.0, 0.2, 1.1, 2.0, 2.9, 3.2):
+        s, nl = make(msg, [[0, 0, 0], [along, 0.9, 0]], n=[[1, 0, 0], [way, 0, 0]], length=np.array([long, short]))
+        p = samos.Potential(s)
+        p.add_pair(name, nl, **args)
+        s.reset_forces()
+        s.reset_torques()
+        p.compute()
+        gap = max(0.0, abs(along) - 0.5 * (long + short))
+        r = np.hypot(gap, 0.9)
+        expected = {"rod": 10.0 * (2.0 - r), "ljrod": 48 * (r**-13 - 0.5 * r**-7)}[name]
+        np.testing.assert_allclose(np.linalg.norm(np.array(s.forces)[1]), expected, rtol=1e-9)
+        np.testing.assert_allclose(np.array(s.forces)[1, 1], expected * 0.9 / r, rtol=1e-9)
+
+
 def test_fene(msg):
     k, r0, r = 30.0, 1.5, 1.2
     add = lambda p, nl: p.add_bond("fene", k=k, r0=r0)
