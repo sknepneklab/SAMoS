@@ -1,0 +1,171 @@
+"""Forces, torques, bonds, constraints and cell lists checked against the energy or an exact result."""
+
+import numpy as np
+import pytest
+
+import samos
+
+
+@pytest.fixture
+def msg(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    return samos.Messenger("messages.msg")
+
+
+def make(msg, r, n=None, types=None, bond=False, box=(40.0, 40.0, 40.0), rcut=6.0, periodic=True, **particles):
+    r = np.asarray(r, float)
+    c = samos.Configuration(box=box, periodic=periodic)
+    c.add_particles(r, n=np.tile([1.0, 0, 0], (len(r), 1)) if n is None else np.asarray(n, float), type=1 if types is None else types, **particles)
+    if bond:
+        c.add_bonds(np.array([[0, 1]]))
+    c.write("c.json")
+    s = samos.System("c.json", messenger=msg)
+    return s, samos.NeighbourList(s, rcut=rcut, pad=0.5)
+
+
+def check_forces(msg, r, setup, energy, h=1e-5, rtol=1e-5, **kw):
+    """Forces are minus the numerical gradient of the energy."""
+    r = np.asarray(r, float)
+
+    def compute(x):
+        s, nl = make(msg, x, **kw)
+        p = samos.Potential(s)
+        setup(p, nl)
+        s.reset_forces()
+        s.reset_torques()
+        p.compute()
+        return energy(p), np.array(s.forces)
+
+    f = compute(r)[1]
+    grad = np.zeros_like(r)
+    for i in np.ndindex(r.shape):
+        d = np.zeros_like(r)
+        d[i] = h
+        grad[i] = (compute(r + d)[0] - compute(r - d)[0]) / (2 * h)
+    assert np.abs(f).max() > 1e-3
+    np.testing.assert_allclose(f, -grad, atol=rtol * np.abs(f).max(), rtol=0)
+    np.testing.assert_allclose(f.sum(axis=0), 0, atol=1e-9 * np.abs(f).max())
+
+
+DIRECTION = np.array([0.6, 0.64, 0.48])      # a unit vector
+
+
+@pytest.mark.parametrize("sigma", [0.5, 1.0, 2.0])
+@pytest.mark.parametrize("name, args", [
+    ("lj", dict(epsilon=1.3, rcut=5.0)), ("lj", dict(epsilon=1.3, WCA=True)),
+    ("coulomb", dict(alpha=1.5)), ("coulomb", dict(alpha=-1.5)),
+])
+def test_pair_forces(msg, name, args, sigma):
+    for distance in (0.95, 1.1):
+        check_forces(msg, [[0, 0, 0], distance * sigma * DIRECTION], lambda p, nl: p.add_pair(name, nl, sigma=sigma, **args), lambda p: p.pair_energy(name))
+
+
+@pytest.mark.parametrize("sigma", [1.0, 1.5])
+def test_lj_forces_for_pairs_of_types(msg, sigma):
+    def setup(p, nl):
+        p.add_pair("lj", nl, epsilon=1.0, sigma=1.0, rcut=3.0)
+        p.set_pair_params("lj", type_1=1, type_2=2, epsilon=0.7, sigma=sigma, rcut=3.0)
+    check_forces(msg, [[0, 0, 0], 1.1 * sigma * DIRECTION], setup, lambda p: p.pair_energy("lj"), types=[1, 2])
+
+
+@pytest.mark.parametrize("sigma", [1.0, 1.4])
+def test_ljrod_forces(msg, sigma):
+    n = [[1, 0, 0], [0, 1, 0]]
+    check_forces(msg, [[0, 0, 0], [0.05, 0.07, 1.1 * sigma]], lambda p, nl: p.add_pair("ljrod", nl, epsilon=1.0, sigma=sigma, rcut=4.0),
+                 lambda p: p.pair_energy("ljrod"), n=n, length=np.array([2.0, 2.0]))
+
+
+def test_fene(msg):
+    k, r0, r = 30.0, 1.5, 1.2
+    add = lambda p, nl: p.add_bond("fene", k=k, r0=r0)
+    check_forces(msg, [[0, 0, 0], r * DIRECTION], add, lambda p: p.bond_energy("fene"), bond=True)
+    s, nl = make(msg, [[0, 0, 0], r * DIRECTION], bond=True)
+    p = samos.Potential(s)
+    add(p, nl)
+    s.reset_forces()
+    p.compute()
+    assert p.bond_energy("fene") == pytest.approx(-0.5 * k * r0**2 * np.log(1 - (r / r0)**2))
+    np.testing.assert_allclose(s.forces[1], -k * r / (1 - (r / r0)**2) * DIRECTION)      # pulls the two together
+    s, nl = make(msg, [[0, 0, 0], 1.6 * DIRECTION], bond=True)
+    p = samos.Potential(s)
+    add(p, nl)
+    with pytest.raises(RuntimeError, match="longer than r0"):
+        p.compute()
+
+
+@pytest.mark.parametrize("name, power", [("polar", 1), ("nematic", 2)])
+def test_aligner_strength_does_not_depend_on_how_it_is_set(msg, name, power):
+    a, J = 0.4, 1.7
+    for per_pair in (False, True):
+        s, nl = make(msg, [[0, 0, 0], [1, 0, 0]], n=[[1, 0, 0], [np.cos(a), np.sin(a), 0]])
+        al = samos.Aligner(s)
+        al.add_pair(name, nl, J=1.0 if per_pair else J, rcut=2.0)
+        if per_pair:
+            al.set_pair_params(name, type_1=1, type_2=1, J=J, rcut=2.0)
+        s.reset_torques()
+        al.compute()
+        np.testing.assert_allclose(s.torques[:, 2], [J * np.sin(power * a), -J * np.sin(power * a)])
+
+
+@pytest.mark.parametrize("axis", [0, 1, 2])
+@pytest.mark.parametrize("length", [4.0, 5.5, 7.0, 7.6, 10.0])
+def test_pairs_are_counted_once(msg, axis, length):
+    """With rcut + pad = 2.5, the box has room for 1, 2, 2, 3 and 4 cells along one side."""
+    box = [20.0, 20.0, 20.0]
+    box[axis] = length
+    d = np.zeros(3)
+    d[axis] = 0.75
+    s, nl = make(msg, [0.1 - d, 0.1 + d], box=tuple(box), rcut=2.0)
+    p = samos.Potential(s)
+    p.add_pair("soft", nl, k=10.0, use_particle_radii=True)
+    p.compute()
+    assert p.pair_energy("soft") == pytest.approx(0.5 * 10 * 0.5**2)
+
+
+def saddle_z(r, R):
+    return (r[:, 0]**2 - r[:, 1]**2) / (2 * R)
+
+
+@pytest.mark.parametrize("dynamics", ["brownian", "nve"])
+def test_saddle(msg, dynamics):
+    R, rim, N = 6.0, 8.0, 150
+    rng = np.random.default_rng(4)
+    rho, phi = rim * np.sqrt(rng.random(N)), 2 * np.pi * rng.random(N)
+    r = np.column_stack([rho * np.cos(phi), rho * np.sin(phi), np.zeros(N)])
+    r[:, 2] = saddle_z(r, R)
+    s, nl = make(msg, r, n=rng.normal(size=(N, 3)), v=rng.normal(size=(N, 3)), box=(20.0, 20.0, 20.0), rcut=2.0, periodic=False)
+    con = samos.Constrainer(s)
+    con.add("saddle", R=R, rim=rim, tol=1e-10)
+    pot, al = samos.Potential(s), samos.Aligner(s)
+    im = samos.IntegratorManager(s, con, pot, al, nl)
+    im.set_dt(0.002)
+    if dynamics == "brownian":
+        pot.add_external("self_propulsion", alpha=3.0)
+        im.add("brownian_pos", seed=1, mu=1.0)
+        im.add("brownian_align", seed=2, nu=0.1)
+    else:
+        im.add("nve")
+    sim = samos.Simulation(s, im, con, pot, al, nl)
+    sim.run(1, verbose=False)
+    v0 = np.linalg.norm(s.velocities, axis=1)
+    touched = 0
+    for _ in range(20):
+        sim.run(200, verbose=False)
+        x, n = np.array(s.positions), np.array(s.directors)
+        normal = np.column_stack([-x[:, 0] / R, x[:, 1] / R, np.ones(N)])
+        normal /= np.linalg.norm(normal, axis=1)[:, None]
+        np.testing.assert_allclose(x[:, 2], saddle_z(x, R), atol=1e-8)
+        assert np.hypot(x[:, 0], x[:, 1]).max() <= rim * (1 + 1e-9)
+        np.testing.assert_allclose(np.sum(n * normal, axis=1), 0, atol=1e-9)
+        np.testing.assert_allclose(np.linalg.norm(n, axis=1), 1, atol=1e-12)
+        touched += np.sum(np.hypot(x[:, 0], x[:, 1]) > 0.999 * rim)
+    assert touched > 0
+    if dynamics == "nve":      # free particles slide along geodesics at constant speed, also when the rim reflects them
+        np.testing.assert_allclose(np.linalg.norm(s.velocities, axis=1), v0, rtol=0.02)
+
+
+@pytest.mark.parametrize("args", [dict(R=-1.0), dict(R=5.0, rim=11.0), dict(R=1.0, rim=9.0)])
+def test_saddle_has_to_fit(msg, args):
+    s, _ = make(msg, [[0, 0, 0]], box=(20.0, 20.0, 20.0))
+    with pytest.raises(RuntimeError, match="[Ss]addle"):
+        samos.Constrainer(s).add("saddle", **args)

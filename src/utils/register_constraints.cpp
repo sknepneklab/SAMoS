@@ -51,6 +51,8 @@ void register_constraints(ConstraintMap& constraints)
   constraints["actomyo"] = factory<ConstraintActomyoPtr>();
   // Register hourglass constraint with the constraint class factory
   constraints["hourglass"] = factory<ConstraintHourglassPtr>();
+  // Register saddle (hyperbolic paraboloid) constraint with the constraint class factory
+  constraints["saddle"] = factory<ConstraintSaddlePtr>();
   // Register Gaussian bump constraint with the constraint class factory
   constraints["gaussian_bump"] = factory<ConstraintGaussianBumpPtr>();
   // Register dummy constraint with the constraint class factory
