@@ -30,6 +30,7 @@
 #ifndef __CELL_LIST_HPP__
 #define __CELL_LIST_HPP__
 
+#include <algorithm>
 #include <vector>
 #include <stdexcept>
 

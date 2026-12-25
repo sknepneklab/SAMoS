@@ -30,6 +30,7 @@
 #ifndef __CELL_HPP__
 #define __CELL_HPP__
 
+#include <algorithm>
 #include <vector>
 
 using std::vector;
@@ -64,10 +65,13 @@ public:
   }
   
   //! Adds index of the neighbouring cell
-  //! \param idx particle index
+  //! \param idx cell index
+  //! \note If there are only two cells along a side of the box, the cells below and above are the same one. 
+  //! It is added only once, since otherwise pairs of particles would be counted twice.
   void add_neighbour(int idx)
   {
-    m_neigh.push_back(idx);
+    if (std::find(m_neigh.begin(),m_neigh.end(),idx) == m_neigh.end())
+      m_neigh.push_back(idx);
   }
   
   //! Returns list of all neighbours

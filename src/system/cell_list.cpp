@@ -75,6 +75,10 @@ int CellList::get_cell_idx(const Particle& p)
   int i = static_cast<int>((p.x-box->xlo)/m_wx);
   int j = static_cast<int>((p.y-box->ylo)/m_wy);
   int k = static_cast<int>((p.z-box->zlo)/m_wz); 
+  // Particles on the upper edge of the box, or outside a box that is not periodic, belong to the closest cell
+  i = std::min(std::max(i,0),static_cast<int>(m_nx)-1);
+  j = std::min(std::max(j,0),static_cast<int>(m_ny)-1);
+  k = std::min(std::max(k,0),static_cast<int>(m_nz)-1);
   return m_ny*m_nz*i + m_nz*j + k;
 }
 
