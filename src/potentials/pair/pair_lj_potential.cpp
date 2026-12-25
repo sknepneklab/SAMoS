@@ -105,7 +105,7 @@ void PairLJPotential::compute(double dt)
         }
         m_potential_energy += potential_energy;
         // Handle force
-        double force_factor = 48.0*eps*alpha*inv_r_6*(inv_r_6 - 0.5)*inv_r_sq;
+        double force_factor = 48.0*eps*alpha*inv_r_6*(inv_r_6 - 0.5)/r_sq;
         pi.fx += force_factor*dx;
         pi.fy += force_factor*dy;
         pi.fz += force_factor*dz;

@@ -177,7 +177,7 @@ void PairLJRodPotential::compute(double dt)
             double inv_r_cut_6 = inv_r_cut_sq*inv_r_cut_sq*inv_r_cut_sq;
             potential_energy -= 4.0 * eps * alpha * inv_r_cut_6 * (inv_r_cut_6 - 1.0);
           }
-          force_factor = 48.0*eps*alpha*inv_r_6*(inv_r_6 - 0.5)*inv_r_sq;
+          force_factor = 48.0*eps*alpha*inv_r_6*(inv_r_6 - 0.5)/r_sq;
         }
         m_potential_energy += potential_energy;
         // Handle force
