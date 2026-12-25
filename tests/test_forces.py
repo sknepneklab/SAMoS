@@ -96,6 +96,28 @@ def test_parallel_rods_of_different_length(msg, name, args, way):
         np.testing.assert_allclose(np.array(s.forces)[1, 1], expected * 0.9 / r, rtol=1e-9)
 
 
+@pytest.mark.parametrize("name, args", [("rod", dict(k=10.0)), ("ljrod", dict(epsilon=1.0, sigma=1.0, WCA=True))])
+@pytest.mark.parametrize("method", ["baoab", "spv", "bbk"])
+def test_rods_turn_alike_with_every_integrator(msg, name, args, method):
+    """In the first step the torque on a rod is the same, whether langevin moves the rods or brownian_pos."""
+    def turned(integrator, **params):
+        s, nl = make(msg, [[0, 0, 0], [1.5, 0.95, 0]], n=[[1, 0, 0], [np.cos(0.3), np.sin(0.3), 0]], length=np.array([4.0, 2.0]))
+        p = samos.Potential(s)
+        p.add_pair(name, nl, **args)
+        c = samos.Constrainer(s)
+        c.add("plane")
+        i = samos.IntegratorManager(s, c, potential=p, nlist=nl)
+        i.set_dt(1e-4)
+        i.add(integrator, **params)
+        i.add("brownian_align", nu=0.0, mur=2.0, seed=1)
+        samos.Simulation(s, i, c, potential=p, nlist=nl).run(0)
+        n = np.array(s.directors)
+        return np.arctan2(n[:, 1], n[:, 0]) - [0, 0.3]
+    expected = turned("brownian_pos", mu=1.0, temperature=0.0, seed=1)
+    assert np.abs(expected).min() > 1e-5
+    np.testing.assert_allclose(turned("langevin", gamma=1.0, seed=1, method=method), expected, rtol=1e-9)
+
+
 def test_fene(msg):
     k, r0, r = 30.0, 1.5, 1.2
     add = lambda p, nl: p.add_bond("fene", k=k, r0=r0)

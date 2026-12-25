@@ -132,12 +132,16 @@ private:
   RNGPtr  m_rng;             //!< Random number generator 
   double  m_gamma;           //!< Friction constant 
   string  m_method;          //!< Specify integration method (BAOAB, SPV, or BBK)
+  vector<double>  m_torques; //!< Torques at the beginning of the step
   vector<double>  m_Rx;      //!< Normally distributed random numbers for BBK integrator
   vector<double>  m_Ry;      //!< Normally distributed random numbers for BBK integrator
   vector<double>  m_Rz;      //!< Normally distributed random numbers for BBK integrator
 
   //! Integrate using BAOAB method (defualt)
   void integrate_baoab();
+
+  //! Compute forces and leave the torques as they are
+  void compute_forces();
 
   //! Integrate using SPV method
   void integrate_spv();

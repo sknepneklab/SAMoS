@@ -43,6 +43,30 @@ void IntegratorLangevin::integrate()
 
 // Private methods
 
+/*! Computes forces in the current configuration.
+ *  Torques for this step have already been computed at its beginning, and an integrator that rotates directors
+ *  (e.g., brownian_align) uses them later in the step. Potentials for rods add to the torques, so without
+ *  restoring them those torques would be counted twice.
+**/
+void IntegratorLangevin::compute_forces()
+{
+  int N = m_system->size();
+  m_torques.resize(3*N);
+  for (int i = 0; i < N; i++)
+  {
+    Particle& p = m_system->get_particle(i);
+    m_torques[3*i] = p.tau_x;  m_torques[3*i+1] = p.tau_y;  m_torques[3*i+2] = p.tau_z;
+  }
+  m_system->reset_forces();
+  if (m_potential)
+    m_potential->compute(m_dt);
+  for (int i = 0; i < N; i++)
+  {
+    Particle& p = m_system->get_particle(i);
+    p.tau_x = m_torques[3*i];  p.tau_y = m_torques[3*i+1];  p.tau_z = m_torques[3*i+2];
+  }
+}
+
 /*! Integrates stochastic equations of motion using Langevin dynamics.
  *  The implementation is based on the BAOAB algorithm in the book
  *  "Molecular Dynamics: With Deterministic and Stochastic Numerical Methods" 
@@ -95,12 +119,8 @@ void IntegratorLangevin::integrate_baoab()
     m_constrainer->enforce(p);
   }
   
-  // reset forces 
-  m_system->reset_forces();
-  
   // compute forces in the current configuration
-  if (m_potential)
-    m_potential->compute(m_dt);
+  this->compute_forces();
   
   // B step
   for (int i = 0; i < N; i++)
@@ -149,12 +169,8 @@ void IntegratorLangevin::integrate_spv()
     m_constrainer->enforce(p);
   }
 
-  // reset forces 
-  m_system->reset_forces();
-  
   // compute forces in the current configuration
-  if (m_potential)
-    m_potential->compute(m_dt);
+  this->compute_forces();
 
   // Steps 2 and 3
   for (int i = 0; i < N; i++)
@@ -223,12 +239,8 @@ void IntegratorLangevin::integrate_bbk()
     m_constrainer->enforce(p);
   }
 
-  // reset forces 
-  m_system->reset_forces();
-  
   // compute forces in the current configuration
-  if (m_potential)
-    m_potential->compute(m_dt);
+  this->compute_forces();
 
   for (int i = 0; i < N; i++)
   {
