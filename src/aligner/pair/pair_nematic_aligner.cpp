@@ -57,7 +57,7 @@ void PairNematicAlign::compute()
       if (m_has_pair_params)
       {
         int pi_t = pi.get_type() - 1, pj_t = pj.get_type() - 1;
-        J = m_pair_params[pi_t][pj_t].J;
+        J = 2.0*m_pair_params[pi_t][pj_t].J;
         rcut = m_pair_params[pi_t][pj_t].rcut;
       }
       double dx = pj.x - pi.x, dy = pj.y - pi.y, dz = pj.z - pi.z;
