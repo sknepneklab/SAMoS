@@ -80,6 +80,12 @@ void IntegratorFIRE::integrate()
   {
     int pi = particles[i];
     Particle& p = m_system->get_particle(pi);
+    // Only the force along the surface can move a particle. With the part normal to it, the power
+    // would seem to be positive even if particles move uphill, and FIRE would never stop them.
+    double Nx, Ny, Nz;
+    m_constrainer->compute_normal(p,Nx,Ny,Nz);
+    double f_dot_N = p.fx*Nx + p.fy*Ny + p.fz*Nz;
+    p.fx -= f_dot_N*Nx;  p.fy -= f_dot_N*Ny;  p.fz -= f_dot_N*Nz;
     p.vx += dt_2*p.fx;
     p.vy += dt_2*p.fy;
     p.vz += dt_2*p.fz;

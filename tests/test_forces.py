@@ -205,3 +205,39 @@ def test_cylinder_keeps_normals_and_images(tmp_path, msg):
     for x in q:
         np.testing.assert_allclose(x["normal"], [x["r"][0] / 4, x["r"][1] / 4, 0], atol=1e-9)
         assert abs(np.dot(x["n"], x["normal"])) < 1e-9
+
+
+@pytest.mark.parametrize("surface", ["charges", "crowded", "none"])
+def test_fire_finds_a_minimum(tmp_path, msg, surface):
+    """On a sphere, twelve charges form an icosahedron (Thomson problem) and crowded discs come to rest."""
+    n = {"charges": 12, "crowded": 200, "none": 12}[surface]
+    R, rng = 10.0, np.random.default_rng(3)
+    r = rng.normal(size=(n, 3))
+    r *= R / np.linalg.norm(r, axis=1)[:, None]
+    c = samos.Configuration(box=(50, 50, 50), periodic=False)
+    c.add_particles(r, n=np.cross(r, [0.3, 0.5, 0.8]), radius=1.4 * rng.uniform(0.8, 1.2, n))
+    path = tmp_path / "fire.json"
+    c.write(path)
+    s = samos.System(str(path), messenger=msg)
+    nl = samos.NeighbourList(s, rcut=3.5, pad=0.5)
+    cons, p = samos.Constrainer(s), samos.Potential(s)
+    if surface == "none":
+        cons.add("none")
+        p.add_external("harmonic", k=1.0)
+    else:
+        cons.add("sphere", r=R)
+        if surface == "charges":
+            p.add_pair("coulomb", nl, alpha=100.0)
+        else:
+            p.add_pair("soft", nl, k=10.0, use_particle_radii=True)
+    im = samos.IntegratorManager(s, cons, p, None, nl)
+    im.set_dt(0.02)
+    im.add("fire", dt_max=0.2, f_tolerance=1e-12, e_tolerance=1e-15)
+    samos.Simulation(s, im, cons, p, None, nl).run(6000)
+    s.reset_forces()
+    p.compute()
+    x, f = s.positions, s.forces
+    along = f if surface == "none" else f - np.sum(f * x, axis=1)[:, None] * x / R**2
+    assert np.abs(along).max() < 1e-7
+    if surface == "charges":
+        assert p.pair_energy("coulomb") * R / 100 == pytest.approx(49.165253, abs=1e-5)

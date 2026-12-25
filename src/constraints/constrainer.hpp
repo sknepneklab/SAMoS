@@ -118,7 +118,10 @@ public:
         Nx += nx; Ny += ny;  Nz += nz;
       }
     double len_N = sqrt(Nx*Nx + Ny*Ny + Nz*Nz);
-    Nx /= len_N;  Ny /= len_N;  Nz /= len_N;
+    if (len_N > 0.0)      // there is no normal if particles are not on a surface
+    {
+      Nx /= len_N;  Ny /= len_N;  Nz /= len_N;
+    }
   }
   
   bool rescale() 
