@@ -79,7 +79,7 @@ public:
     else
     {
       m_msg->msg(Messenger::INFO,"Constraint. Tolerance set to "+param["tol"]+".");
-      m_tol = lexical_cast<int>(param["tol"]);
+      m_tol = lexical_cast<double>(param["tol"]);
     }
     m_msg->write_config("constraint.tol",lexical_cast<string>(m_tol));
     if (param.find("rescale") != param.end())
