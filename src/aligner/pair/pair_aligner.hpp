@@ -84,7 +84,7 @@ protected:
   NeighbourListPtr m_nlist;        //!< Handles NeighbourList object
   PairAlignData m_pair_params;     //!< Handles specific parameters for a given pair
   bool m_has_pair_params;          //!< Flag that controls if pair parameters are set
-  double m_potential_energy;       //!< Total potential energy (\note Need some thinking on how to properly define it)
+  double m_potential_energy = 0.0; //!< Total potential energy (\note Need some thinking on how to properly define it)
     
 };
 

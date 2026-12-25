@@ -148,7 +148,7 @@ protected:
   ValuePtr m_val;                   //!< Value object for phasing in particles
   bool m_has_pair_params;           //!< Flag that controls if pair parameters are set
   bool m_shifted;                   //!< If true, potential is shifted at cutoff
-  double m_potential_energy;        //!< Total potential energy
+  double m_potential_energy = 0.0; //!< Total potential energy
   bool m_use_particle_radii;        //!< If true, base potential ranges (if they exist) on particle radii
   bool m_phase_in;                  //!< If true, gradually switch on potential for particles that are younger than a given age
   bool m_compute_stress;            //!< If true, compute stress tensor

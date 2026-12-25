@@ -80,7 +80,7 @@ protected:
   SystemPtr m_system;              //!< Pointer to the System object
   MessengerPtr m_msg;              //!< Handles messages sent to output
   bool m_has_bond_params;         //!< Flag that controls if bond parameters are set
-  double m_potential_energy;       //!< Total potential energy
+  double m_potential_energy = 0.0; //!< Total potential energy
   bool m_use_particle_radii;       //!< If true, base native bond length on particle radii
   
 };

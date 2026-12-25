@@ -169,3 +169,11 @@ def test_saddle_has_to_fit(msg, args):
     s, _ = make(msg, [[0, 0, 0]], box=(20.0, 20.0, 20.0))
     with pytest.raises(RuntimeError, match="[Ss]addle"):
         samos.Constrainer(s).add("saddle", **args)
+
+
+def test_self_propulsion_has_no_energy(msg):
+    s, nl = make(msg, [[0, 0, 0], [3, 0, 0]])
+    p = samos.Potential(s)
+    p.add_external("self_propulsion", alpha=1.0)
+    p.compute()
+    assert p.external_energy("self_propulsion") == 0.0

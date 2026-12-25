@@ -86,7 +86,7 @@ protected:
   pairs_type m_param;              //!< Handles global potential parameters
   ExternData m_type_params;        //!< Handles specific parameters for a given particle type
   bool m_has_params;               //!< Flag that controls if pair parameters are set
-  double m_potential_energy;       //!< Total potential energy
+  double m_potential_energy = 0.0; //!< Total potential energy
   bool m_exclude_boundary;         //!< If true, do not apply external potentail to praticle with boundary flag set to true
   
 };
