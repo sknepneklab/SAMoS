@@ -54,10 +54,17 @@ void BondFenePotential::compute()
     // Handle potential 
     double r0_sq = r0*r0;
     double fact = 1.0-r_sq/r0_sq;
+    if (fact <= 0.0)
+    {
+      string text = "Fene bond " + lexical_cast<string>(i) + " between particles " + lexical_cast<string>(b.i) + " and " + lexical_cast<string>(b.j) +
+                    " is longer than r0 = " + lexical_cast<string>(r0) + ". Use a smaller time step or a larger k.";
+      m_msg->msg(Messenger::ERROR,text);
+      throw runtime_error(text);
+    }
     double potential_energy = -0.5*k*r0_sq*log(fact);
     m_potential_energy += potential_energy;
     // Handle force
-    double force_factor = -k/fact;
+    double force_factor = k/fact;
     pi.fx += force_factor*dx;
     pi.fy += force_factor*dy;
     pi.fz += force_factor*dz;
