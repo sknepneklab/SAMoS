@@ -207,6 +207,31 @@ def test_saddle(msg, dynamics):
         np.testing.assert_allclose(np.linalg.norm(s.velocities, axis=1), v0, rtol=0.02)
 
 
+def test_saddle_rim_ignores_rounding(msg):
+    """Particles that were put back on the rim must not be reflected or not because of the last digit of their position."""
+    R, rim, N = 10.0, 8.0, 40
+
+    def path(error):
+        phi = 2 * np.pi * np.arange(N) / N + 0.1
+        r = rim * (1 + error) * np.column_stack([np.cos(phi), np.sin(phi), np.zeros(N)])
+        r[:, 2] = saddle_z(r, R)
+        v = 0.4 * np.column_stack([np.cos(phi + 0.7), np.sin(phi + 0.7), np.zeros(N)])
+        s, nl = make(msg, r, n=v, v=v, box=(40.0, 40.0, 40.0), rcut=0.5, periodic=False)
+        con = samos.Constrainer(s)
+        con.add("saddle", R=R, rim=rim)
+        al = samos.Aligner(s)
+        al.add_pair("vicsek", nl, rcut=0.5)
+        im = samos.IntegratorManager(s, con, None, al, nl)
+        im.set_dt(1.0)
+        im.add("vicsek", seed=1, v0=0.4, eta=0.2, mu=0.0)
+        samos.Simulation(s, im, con, None, al, nl).run(20, verbose=False)
+        return np.array(s.positions)
+
+    exact = path(0.0)
+    for error in (-1e-15, -3e-16, 3e-16, 1e-15):
+        np.testing.assert_allclose(path(error), exact, atol=1e-9)
+
+
 @pytest.mark.parametrize("args", [dict(R=-1.0), dict(R=5.0, rim=11.0), dict(R=1.0, rim=9.0)])
 def test_saddle_has_to_fit(msg, args):
     s, _ = make(msg, [[0, 0, 0]], box=(20.0, 20.0, 20.0))

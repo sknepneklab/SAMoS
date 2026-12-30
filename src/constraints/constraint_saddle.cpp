@@ -38,7 +38,8 @@ void ConstraintSaddle::enforce(Particle& p)
   if (m_group != "all" && find(p.groups.begin(),p.groups.end(),m_group) == p.groups.end())
     return;
   double rho_sq = p.x*p.x + p.y*p.y;
-  bool outside = rho_sq > m_rim*m_rim;
+  // Particles that were put back lie on the rim up to a rounding error, which must not decide if they are reflected again.
+  bool outside = rho_sq > (1.0 + 1e-12)*m_rim*m_rim;
   if (outside)
   {
     double scale = m_rim/sqrt(rho_sq);
